@@ -296,9 +296,12 @@ in `rpt3.py`.
 
 ## Several PIs on one machine
 
-Use **+ New PI folder** or make a subfolder such as `data/Holmes/`. The PI menu
-switches the whole dashboard to that folder, with its own summary, exports,
-People settings, and scenarios. The URL includes `?pi=Holmes`.
+The **Workspace** dropdown is always available. **My grants** opens the main
+data folder. **Other PI** asks for a name and creates a separate workspace;
+cancelling leaves the current workspace unchanged. Existing workspaces appear
+as **Other PI: Name**. Each has its own summary, exports, People settings, and
+scenarios. You can also make a subfolder such as `data/Holmes/`; its URL includes
+`?pi=Holmes`. Switching workspaces does not download data or grant report access.
 
 Switch folders before importing. RPT3 validates the confirmed PI. Detail file
 selection checks against the folder's summary projects when available.

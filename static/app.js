@@ -389,7 +389,7 @@ function renderStatus() {
     panel.append(el('div', { class: 'notice-row' },
       `This page reads ${folderLabel()}. There ${prof.root.files === 1 ? 'is' : 'are'} `
       + `${prof.root.files} export${prof.root.files === 1 ? '' : 's'} in ${prof.root.name}/ itself — `
-      + `move them into ${folderLabel()}, or pick "${prof.root.name}/ itself" in the PI menu.`));
+      + `move them into ${folderLabel()}, or pick "My grants" in the Workspace menu.`));
   }
   panel.hidden = !panel.childElementCount;
 }
@@ -397,29 +397,22 @@ function renderStatus() {
 /* ---------- PI folders ---------- */
 
 function renderProfiles() {
-  // The switcher only appears once a PI folder exists; a PI with everything
-  // straight in data/ never sees it.
+  // The root is the personal workspace; each additional PI has a separate folder.
   const prof = DATA.profile || { current: '', root: { name: 'data', files: 0 }, profiles: [] };
   const wrap = $('#pi-switch');
   const sel = $('#pi-select');
   const chip = $('#pi-name');
-  const show = prof.profiles.length > 0 || !!prof.current;
   document.title = (prof.current ? prof.current + ' · ' : '') + 'Grant Dashboard++';
   chip.hidden = !prof.current;
   chip.textContent = prof.current;
-  wrap.hidden = !show;
-  if (!show) return;
+  wrap.hidden = false;
   sel.replaceChildren();
   const opt = (value, label) => el('option', { value }, label);
-  if (prof.root.files || prof.root.hasConfig || !prof.current) {
-    sel.append(opt('', prof.root.files
-      ? `${prof.root.name}/ itself (${prof.root.files} file${prof.root.files === 1 ? '' : 's'})`
-      : '— pick a PI —'));
-  }
+  sel.append(opt('', 'My grants'));
   for (const p of prof.profiles) {
-    sel.append(opt(p.name, p.name + (p.files ? '' : ' (no exports yet)')));
+    sel.append(opt(p.name, 'Other PI: ' + p.name));
   }
-  sel.append(opt('__new__', '+ New PI folder…'));
+  sel.append(opt('__new__', 'Other PI'));
   sel.value = prof.current;
   sel.onchange = () => {
     if (sel.value === '__new__') { sel.value = prof.current; newProfile(); }
@@ -434,9 +427,8 @@ function switchProfile(name) {
 
 async function newProfile() {
   const name = window.prompt(
-    'Name for the new PI folder — it becomes a folder inside '
-    + (DATA.profile ? DATA.profile.root.name : 'data') + '/ holding that PI\'s '
-    + 'exports and scenarios. A surname works well.');
+    'Name the other PI workspace. It will keep its own reports and planning settings. '
+    + 'Your My grants workspace stays unchanged.');
   if (name === null || !name.trim()) return;
   try {
     const res = await fetch(api('/api/profiles', null, ''), {
