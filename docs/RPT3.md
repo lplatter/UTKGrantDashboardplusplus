@@ -121,3 +121,11 @@ people. Reliable person-level reporting still needs stable identifier-based
 grouping, explicit unmatched/ambiguous records, and reconciliation of credits,
 retroactive transfers and report coverage against a real payroll export.
 RPT3 summary rows cannot supply those identities or future commitments.
+
+Historical conversion entries can have neither an employee name nor an ID.
+Their amounts remain in grant spending, but they are absent from named
+people's salary histories. Matching total salary and fringe to RPT3 therefore
+does not establish complete person-level attribution. A historical payroll
+breakdown is needed to resolve these entries; do not infer their recipients.
+The People table's default support split reflects the latest paid month,
+not all grants that have historically paid the person.
