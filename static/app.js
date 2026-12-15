@@ -229,7 +229,7 @@ async function load() {
     stopWatching();
     loading = false;
     btn.disabled = false;
-    btn.textContent = 'Reload data';
+    btn.textContent = 'Reread local files';
   }
 }
 
@@ -360,7 +360,14 @@ function renderStatus() {
     ? ` · detail history through ${DATA.coverage.to}`
       + (Object.keys(DATA.coverage.gaps || {}).length ? ' (with holes — see Get fresh data)' : '')
     : '';
-  $('#data-status').textContent = `As of ${DATA.generated} · ${where}${parts}${cov}${note}`;
+  const reportDate = DATA.rpt3?.selected
+    ? `Report date: ${DATA.rpt3.runDate || 'unavailable'}` : 'Report date: see source export';
+  const imported = DATA.rpt3?.selected && DATA.rpt3.importedAt
+    ? ` · Imported: ${new Date(DATA.rpt3.importedAt).toLocaleString()}` : '';
+  const detailStatus = DATA.files.some((f) => f.type === 'detail')
+    ? ' · Transactions loaded; date coverage unavailable' : ' · Transactions: not loaded';
+  $('#data-status').textContent = `${where}${parts} · ${reportDate}${imported}${cov || detailStatus}${note}`;
+  $('#data-status').title = `Local analysis generated: ${DATA.generated}`;
 
   // files that are there but not read — say so, and why, rather than
   // letting "reload did nothing" be the only clue
@@ -455,7 +462,10 @@ function renderFlags() {
   const shown = flags.filter((f) => showNotes || f.severity !== 'info');
   const hidden = flags.length - shown.length;
   if (!flags.length) {
-    box.append(el('div', { class: 'flag-empty' }, 'No issues flagged. \u{1F389}'));
+    const missingDetail = DATA.projects.some((p) => p.inDashboard && !p.hasDetail);
+    box.append(el('div', { class: 'flag-empty' }, missingDetail
+      ? 'No balance alerts. Transaction and payroll checks are incomplete until detail reports are loaded.'
+      : 'No issues flagged in the loaded reports.'));
     return;
   }
   for (const f of shown) {
@@ -474,7 +484,7 @@ function renderFlags() {
 /* ----- portfolio summary ----- */
 
 function grantFilter() {
-  // the award selection scoping the summary, cards, and people graying;
+  // The selection scopes the scenario and people graying, never grant visibility.
   // isActive honours the per-award "treat as active" override, and
   // effectiveEnd supplies the month its money lasts through
   const all = DATA.projects.filter((p) =>
@@ -491,25 +501,32 @@ function grantFilter() {
 function renderSummary() {
   const box = $('#summary');
   box.replaceChildren();
-  if (DATA.rpt3?.selected) {
-    const projects = DATA.projects.filter((p) => p.inDashboard);
-    box.append(el('div', { class: 'notice' },
-      el('b', {}, `RPT3 summary · ${projects.length} projects`),
+  cardModel = null;
+  personColors = new Map();
+  const projects = DATA.projects.filter((p) => p.inDashboard);
+  if (projects.length) {
+    box.append(el('div', { class: 'overview' },
+      el('h3', {}, `All grants · ${projects.length}`),
       el('p', {}, 'Budget ', money(projects.reduce((s, p) => s + p.totals.budget, 0)),
         ' · Spending ', money(projects.reduce((s, p) => s + p.totals.spent, 0)),
         ' · Budget less spending ', money(projects.reduce((s, p) => s + p.totals.remaining, 0))),
-      'RPT3 does not report project status. These balances include projects past their end date '
-      + 'and are not confirmed available funds. Review each project before including it in active projections.'));
+      DATA.rpt3?.selected ? el('p', { class: 'hint' },
+        'RPT3 balances include past-end projects and are not confirmed available funds. '
+        + 'Project status must be verified before including a grant in a scenario.') : null));
   }
   const curMonth = DATA.today.slice(0, 7);
   const filter = grantFilter();
   const missingNote = missingAwardsNote(filter);
+  box.append(el('h3', { id: 'scenario-heading' },
+    `Selected scenario · ${filter.selected.length} of ${projects.length} grants`));
+  box.append(el('p', { class: 'hint' },
+    'Select grants for planning below. Every grant remains available in Grant balances.'));
   if (!filter.all.length) {
     if (missingNote) box.append(missingNote);
     return;
   }
 
-  // checkbox chips: which awards feed this summary (and show as cards),
+  // Checkbox chips determine scenario membership only,
   // with a one-click all/none toggle
   const allOn = filter.selected.length === filter.all.length;
   box.append(el('div', { class: 'grant-filter' },
@@ -536,7 +553,7 @@ function renderSummary() {
   const active = filter.selected;
   const selectedSet = filter.selectedSet;
   if (!active.length) {
-    box.append(el('p', { class: 'hint' }, 'No awards selected.'));
+    box.append(el('p', { class: 'hint' }, 'No grants selected for this scenario. Grant balances remain visible below.'));
     personColors = new Map();
     return;
   }
@@ -544,6 +561,29 @@ function renderSummary() {
   const totBudget = active.reduce((a, p) => a + p.totals.budget, 0);
   const totSpent = active.reduce((a, p) => a + p.totals.spent, 0);
   const available = active.reduce((a, p) => a + p.totals.remaining - p.totals.committed, 0);
+  const evidence = GrantEvidence.assess(active, DATA.today);
+  if (!evidence.ready) {
+    const reasons = [];
+    if (evidence.missing.length) reasons.push('Transaction details missing for ' + evidence.missing.map((p) => p.id).join(', ') + '.');
+    if (evidence.noHistory.length) reasons.push('No completed-month transaction history for ' + evidence.noHistory.map((p) => p.id).join(', ') + '.');
+    if (evidence.stale.length) reasons.push(`Refresh detail coverage through ${evidence.through}.`);
+    if (evidence.gaps.length) reasons.push('The recent transaction coverage has gaps.');
+    if (evidence.unmatchedPayroll.length) reasons.push('Payroll costs could not be linked to named people for '
+      + evidence.unmatchedPayroll.map((p) => p.id).join(', ') + '.');
+    box.append(el('div', { class: 'sim-card evidence-note', id: 'scenario-evidence' },
+      el('h3', {}, evidence.payrollLabel),
+      el('p', {}, 'Selected budget ', money(totBudget), ' · Spending ', money(totSpent),
+        ' · Reported balance ', money(available)),
+      el('p', {}, reasons.join(' ')),
+      el('p', { class: 'hint' },
+        'People costs and a funded-through date cannot be established from these reports. '
+        + 'Manual people entries are saved for planning; they do not establish actual payroll.'),
+      evidence.lifetimeAverage !== null ? el('p', {}, 'Rough lifetime spending average: ',
+        money(evidence.lifetimeAverage, '/mo'),
+        el('span', { class: 'hint' }, ' — all costs over elapsed project time, including payroll; not a 12-month trend or a forecast.')) : null,
+      el('button', { class: 'btn', onclick: () => $('#getdata-btn').click() }, 'Load transaction details')));
+    return;
+  }
 
   // Per-person cost = salary + fringe, times (1 + their F&A rate), plus
   // fees/tuition (/12, excluded from F&A per MTDC). Costs are scoped to the
@@ -681,7 +721,7 @@ function renderSummary() {
     const fees = feesAt(person, m) * pct;
     return (!det.facultySalary || (det.paidMonthNums || []).includes(mm) ? loaded : 0) + fees;
   };
-  cardModel = { team, personCostOn, projectOtherTrend };
+  cardModel = { team, personCostOn, projectOtherTrend, selectedSet };
 
   // month-by-month projection: spend from the soonest-ending award first;
   // an award's leftover balance disappears when it ends. Manually entered
@@ -748,27 +788,28 @@ function renderSummary() {
     note ? el('div', { class: 'stat-note' }, note) : null);
 
   card.append(el('div', { class: 'sim-stats' },
-    stat('Active awards', String(active.length),
+    stat('Grants in scenario', String(active.length),
       [money(totBudget), ' total · ', money(totSpent), ' spent']),
-    stat('Available now', money(available),
+    stat('Reported balance', money(available),
       [(extraTotal > 0 ? ['+ ', money(extraTotal), ' expected (entered manually) · '] : ''),
        (expired > 0
          ? el('span', { class: 'expires-warn' }, money(expired), ' expires unspent at this pace')
-         : 'across all active awards')]),
-    stat('Current team', money(baseMonthly, '/mo'),
-      `${yearRound.length} people year-round — salary+fringe+fees+their F&A`
+         : 'selected grants; spending availability requires confirmation')]),
+    stat('Modeled people cost', team.length ? money(baseMonthly, '/mo') : 'No matched people',
+      team.length ? `${yearRound.length} modeled people year-round — salary+fringe+fees+their F&A`
         + (summerFolk.length
           ? ` · ${fmtCents.format(peakMonthly)}/mo in ${summerMonths} (${summerFolk.map((t) => t.person.name).join(', ')} summer salary)`
           : '')
         + (team.some((t) => t.person.endMonth || t.person.payChangeMonth)
-          ? ' · scheduled departures/pay changes applied' : '')),
+          ? ' · scheduled departures/pay changes applied' : '')
+        : 'No people matched to this scenario in the loaded records; payroll completeness is unverified.'),
     (() => {
-      const s = stat('Other spending', money(otherTrend, '/mo'),
-        '12-mo trend: travel, supplies, F&A on non-salary costs — personnel F&A and fees count with each person (hover for per-award breakdown)');
+      const s = stat('Other spending estimate', money(otherTrend, '/mo'),
+        'Average over available history, up to 12 complete months; personnel F&A is estimated separately.');
       s.title = otherBreakdown.join('\n');
       return s;
     })(),
-    stat('Funded through', fmtMonth(fundedThrough),
+    stat('Scenario funded through', fmtMonth(fundedThrough),
       runsOut === null
         ? 'to the end of your last award'
         : ['bring in new money by then (', money(unmet), ` short through ${fmtMonth(horizon)})`],
@@ -985,9 +1026,8 @@ function renderPortfolio() {
   const grid = $('#portfolio');
   grid.replaceChildren();
   const showClosed = $('#show-closed').checked;
-  const hidden = new Set((CFG.ui && CFG.ui.excluded) || []);
-  const projects = DATA.projects.filter(
-    (p) => p.inDashboard && !hidden.has(p.id) && (showClosed || isActive(p) || p.status === 'Unknown'));
+  const projects = GrantEvidence.visibleProjects(DATA.projects, showClosed, isActive);
+  const selected = grantFilter().selectedSet;
 
   // shared axes for all sparklines: same month range and same $ scale,
   // so the little plots are comparable across awards
@@ -1016,6 +1056,9 @@ function renderPortfolio() {
     const forced = !!(CFG.overrides[p.id] || {}).forceActive;
 
     const card = el('div', { class: 'card' });
+    card.dataset.project = p.id;
+    card.append(el('div', { class: 'scenario-membership' },
+      selected.has(p.id) ? 'Included in selected scenario' : 'Outside selected scenario'));
     card.append(el('div', { class: 'card-head' },
       el('h3', {}, p.shortName),
       forced
@@ -1059,9 +1102,9 @@ function renderPortfolio() {
       const frac = c.budget > 0 ? c.spent / c.budget : (c.spent > 0 ? 1.01 : 0);
       tbl.append(el('tr', {},
         el('td', { title: c.category }, CAT_SHORT[c.category] || c.category),
-        el('td', {}, moneyK(c.budget)),
-        el('td', {}, moneyK(c.spent)),
-        el('td', { class: c.remaining < -0.5 ? 'neg' : '' }, moneyK(c.remaining)),
+        el('td', {}, money(c.budget)),
+        el('td', {}, money(c.spent)),
+        el('td', { class: c.remaining < -0.5 ? 'neg' : '' }, money(c.remaining)),
         el('td', { class: 'catbar' },
           el('div', { class: 'track' },
             el('div', {
@@ -1090,7 +1133,7 @@ function renderPortfolio() {
     const ov = CFG.overrides[p.id] || (CFG.overrides[p.id] = {});
     const extra = active ? (ov.expectedExtra || 0) : 0;
     const effEnd = active ? effectiveEnd(p) : endMonth;
-    const canProject = active && effEnd && effEnd > curMonth && cardModel;
+    const canProject = active && effEnd && effEnd > curMonth && cardModel?.selectedSet.has(p.id);
     if ((hasMonthly && sparkDomain.length) || canProject) {
       // when projecting, the current (partial) month is modeled rather than
       // shown as actuals; history ends at the last complete month
@@ -1178,7 +1221,12 @@ function renderPortfolio() {
     }
 
     // burn / runway line
-    if (active && burn && burn > 0) {
+    if (!p.hasDetail) {
+      card.append(el('div', { class: 'burn-line' },
+        'Payroll data not loaded. ',
+        p.burn.linear != null ? ['Rough lifetime spending average: ', money(p.burn.linear, '/mo'),
+          ' across all costs; not a forecast.'] : 'Load transaction details to estimate spending rates.'));
+    } else if (active && burn && burn > 0) {
       const src = p.burn.avg12 != null ? '12-mo avg'
         : p.burn.recent != null ? `avg of ${p.burn.recentMonths.map(fmtMonth).join(', ')}`
         : 'linear average over the award';
@@ -1202,7 +1250,7 @@ function renderPortfolio() {
     if ((p.personnel || []).length) {
       const curMonth = DATA.today.slice(0, 7);
       const section = el('div', { class: 'spark-block' },
-        el('div', { class: 'spark-title' }, "Who's on this grant"));
+        el('div', { class: 'spark-title' }, 'People with recorded salary charges'));
       const tbl = el('table', { class: 'cats' });
       for (const person of p.personnel) {
         const stale = monthDiff(person.lastPaid, curMonth) > 2;
@@ -1222,8 +1270,8 @@ function renderPortfolio() {
       card.append(section);
     } else if (p.hasDetail) {
       card.append(el('div', { class: 'spark-block' },
-        el('div', { class: 'spark-title' }, "Who's on this grant"),
-        el('div', { class: 'burn-line' }, 'No salaries charged in the export window.')));
+        el('div', { class: 'spark-title' }, 'People with recorded salary charges'),
+        el('div', { class: 'burn-line' }, 'No named salary records found in the loaded report window.')));
     }
 
     // late year-by-year renewals: the export can say "closed" (or carry a
@@ -1415,6 +1463,21 @@ function supportCell(person, det) {
 
 function renderPeople() {
   const box = $('#people');
+  $('#people-editing-help').hidden = !CFG.people.length;
+  const grants = DATA.projects.filter((p) => p.inDashboard);
+  const evidence = GrantEvidence.assess(grants, DATA.today);
+  const status = el('div', { class: 'evidence-note' },
+    el('b', {}, evidence.missing.length ? evidence.payrollLabel
+      : DATA.people.length ? `${DATA.people.length} people found in loaded reports` : 'No named payroll records found'),
+    el('p', { class: 'hint' }, 'Past salary charges link people to projects in the loaded period. '
+      + 'They do not establish current appointments or future commitments. People are grouped by name; review matches when names are shared or change.'),
+    evidence.missing.length ? el('button', { class: 'btn', onclick: () => $('#getdata-btn').click() },
+      'Load transaction details') : null);
+  if (!CFG.people.length && !CFG.hiddenPeople.length) {
+    box.replaceChildren(status, el('p', { class: 'hint' },
+      'Import payroll details to populate this table, or add a person manually for a planning scenario.'));
+    return;
+  }
   const tbl = el('table', { class: 'people' },
     el('tr', {},
       el('th', {}, 'Name'), el('th', { class: 'num' }, 'Salary ($/mo)'),
@@ -1525,7 +1588,7 @@ function renderPeople() {
       },
     }, 'Restore')) : null;
 
-  box.replaceChildren(...[el('div', { class: 'people-wrap' }, tbl), escRow, hiddenRow].filter(Boolean));
+  box.replaceChildren(...[status, el('div', { class: 'people-wrap' }, tbl), escRow, hiddenRow].filter(Boolean));
 }
 
 /* ----- portfolio summary figure: balance line over stacked cost bars ----- */
@@ -2114,9 +2177,8 @@ function renderGetData() {
   box.append(summaryControls());
 
   // step 1 — the budget export, which has to be driven by hand
-  const dash = el('div', { class: 'getdata-step' },
-    el('div', { class: 'step-head' }, el('span', { class: 'step-num' }, '1'),
-      'FDI fallback — budgets and balances'),
+  const dash = el('details', { class: 'getdata-step', id: 'fdi-fallback', open: DATA.rpt3?.selected ? null : true },
+    el('summary', { class: 'step-head' }, 'Alternative: FDI summary'),
     el('div', { class: 'hint' },
       `Project Summary tab (not Award Summary) → ${PI ? 'the PI\'s name (' + PI + ')' : 'your name'} in `
       + 'Project PI / Manager → export the table as CSV (Export → Data → CSV). This one '
@@ -2132,7 +2194,6 @@ function renderGetData() {
   // the export has to end up in the data folder before step 2 can list
   // its projects — so its import lives right here
   dash.append(el('div', { class: 'inbox-block', id: 'inbox-dash' }));
-  box.append(dash);
 
   // step 2 — the detail export, which is one click
   const projects = fetchProjects();
@@ -2200,6 +2261,7 @@ function renderGetData() {
     troubleshooting(st),
     el('div', { class: 'inbox-block', id: 'inbox-detail' }));
   box.append(detail);
+  box.append(dash);
 
   // several PIs' data on one machine: a folder each
   const prof = DATA.profile;

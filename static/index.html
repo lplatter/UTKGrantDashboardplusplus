@@ -18,7 +18,7 @@
       <select id="pi-select"></select>
     </label>
     <button id="getdata-btn" class="btn" title="Build one-click links to download fresh exports">Get fresh data</button>
-    <button id="reload-btn" class="btn" title="Re-read the CSV files in the data folder">Reload data</button>
+    <button id="reload-btn" class="btn" title="Read saved local files again; this does not download reports">Reread local files</button>
   </div>
 </header>
 
@@ -37,30 +37,30 @@
   </section>
 
   <section id="summary-section" class="collapsible" data-key="summary">
-    <h2><span class="chev">▾</span> Portfolio summary</h2>
+    <h2><span class="chev">▾</span> Overview and planning</h2>
     <div class="sec-body">
       <div id="summary"></div>
+    </div>
+  </section>
+
+  <section id="portfolio-section" class="collapsible" data-key="portfolio">
+    <h2><span class="chev">▾</span> Grant balances</h2>
+    <div class="sec-body">
+      <div class="portfolio-controls">
+        <label class="check"><input type="checkbox" id="show-closed"> Show closed projects</label>
+      </div>
+      <div id="portfolio" class="cards"></div>
     </div>
   </section>
 
   <section id="people-section" class="collapsible" data-key="people">
     <h2><span class="chev">▾</span> People</h2>
     <div class="sec-body">
-      <p class="hint">Seeded by past payroll. Edits will change projections only. Fees spread out over the year in projection.
+      <p class="hint" id="people-editing-help">Seeded by past payroll. Edits will change projections only. Fees spread out over the year in projection.
         Split a person across grants with <b>+ split</b>, or <b>change split</b> a payroll split into a what-if (and reset it with ↺). The <b>✕</b> by a name removes them.
         Amount boxes take pasted figures like <code>$12,500</code> and quick math like <code>5200/2</code>; a box turns red when it can't read what's in it.</p>
       <div id="people"></div>
       <button id="add-person" class="btn">+ Add person</button>
-    </div>
-  </section>
-
-  <section id="portfolio-section" class="collapsible" data-key="portfolio">
-    <h2><span class="chev">▾</span> Portfolio</h2>
-    <div class="sec-body">
-      <div class="portfolio-controls">
-        <label class="check"><input type="checkbox" id="show-closed"> Show closed projects</label>
-      </div>
-      <div id="portfolio" class="cards"></div>
     </div>
   </section>
 
@@ -100,6 +100,7 @@
 </main>
 
 <div id="tooltip" class="tooltip" hidden></div>
+<script src="/static/evidence.js"></script>
 <script src="/static/summary.js"></script>
 <script src="/static/app.js"></script>
 </body>

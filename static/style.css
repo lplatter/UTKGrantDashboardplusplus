@@ -258,6 +258,14 @@ input.amount.invalid {
 .stat .stat-value.ok { color: var(--good-text); }
 .stat .stat-value.bad { color: var(--critical); }
 .stat .stat-note { color: var(--ink-2); font-size: 12px; }
+.overview { padding: 12px 16px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
+.overview h3, .evidence-note h3 { margin: 0 0 8px; }
+.overview p:last-child, .evidence-note p:last-child { margin-bottom: 0; }
+.evidence-note { padding: 14px 16px; border-left: 3px solid var(--series-1); background: var(--surface); }
+.scenario-membership { margin-bottom: 8px; color: var(--ink-2); font-size: 12px; }
+#scenario-heading { margin: 20px 0 6px; }
+#data-status { max-width: 85ch; line-height: 1.45; }
+#fdi-fallback > summary { cursor: pointer; }
 .expires-warn { color: var(--critical); font-weight: 650; }
 .baseline-ctl { color: var(--ink-2); font-size: 12.5px; display: flex; gap: 6px; align-items: center; }
 .baseline-ctl input { width: 90px; text-align: right; }
@@ -269,7 +277,7 @@ input.amount.invalid {
   background: repeating-linear-gradient(90deg, var(--muted) 0 4px, transparent 4px 7px);
 }
 
-svg text { font: 11px system-ui, -apple-system, sans-serif; fill: var(--muted); }
+svg text { font: 12px system-ui, -apple-system, sans-serif; fill: var(--ink-2); }
 svg .gridline { stroke: var(--grid); stroke-width: 1; }
 svg .zeroline { stroke: var(--baseline); stroke-width: 1; }
 svg .axis { stroke: var(--baseline); stroke-width: 1.5; }

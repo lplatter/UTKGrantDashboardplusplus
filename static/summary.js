@@ -97,7 +97,8 @@ function summaryControls() {
     },
   }, 'Download summary CSV ↗');
   const box = el('div', { class: 'getdata-step summary-import' },
-    el('div', { class: 'step-head' }, 'Oracle RPT3 summary — budgets and spending'),
+    el('div', { class: 'step-head' }, el('span', { class: 'step-num' }, '1'),
+      'Download summary — budgets and spending'),
     el('p', { class: 'hint' }, 'Confirm the project PI for this folder. Log into Oracle first; '
       + 'the download includes Active and Expired contracts. Raw exports are filtered by project PI before saving.'),
     el('label', {}, 'Project PI ', principal),

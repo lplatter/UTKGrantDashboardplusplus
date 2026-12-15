@@ -88,3 +88,27 @@ compare a same-period FDI Project Summary and RPT3 PDF, and check RPT007 detail
 and payroll projections. Nonzero commitments and transfers remain disabled
 until their meaning and signs are reconciled. No unattended scheduling or API
 authentication is implemented.
+
+## Reading the interface
+
+The overview totals cover all grants. The selected scenario is a separate
+subset: deselecting a grant removes it from planning calculations without
+hiding its balance card. Closed-grant visibility has its own control.
+
+Without transaction detail, payroll is labeled **not loaded**, rather than
+zero people or zero cost. A lifetime spending average includes all costs and
+is not presented as a twelve-month trend. A scenario forecast is withheld
+until every selected grant has completed-month transaction history, coverage
+through the previous month, and no gaps in its recent coverage. Manual people
+entries remain available, but do not establish actual payroll. With usable
+detail, projections remain estimates based on observed payments and scenario
+assumptions, not promises about future funding or employment.
+
+RPT007's `PROJ_NUMBER`, `L_PER_NUM`, `L_PER_NAME`, expenditure dates and
+transaction numbers support tracing posted salary charges to grants. The
+current importer uses the person number in transaction deduplication but
+groups people by name downstream. This can merge namesakes or split renamed
+people. Reliable person-level reporting still needs stable identifier-based
+grouping, explicit unmatched/ambiguous records, and reconciliation of credits,
+retroactive transfers and report coverage against a real payroll export.
+RPT3 summary rows cannot supply those identities or future commitments.
