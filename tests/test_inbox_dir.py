@@ -46,6 +46,28 @@ def fake_winreg(value, raise_on_open=False):
     return mod
 
 
+class InboxStatusTest(unittest.TestCase):
+    def test_permission_denial_is_not_reported_as_an_empty_inbox(self):
+        with mock.patch.object(dashboard.os, 'scandir', side_effect=PermissionError), \
+                mock.patch.object(dashboard, 'scan_inbox') as scan:
+            result = dashboard.inbox_response('/blocked', '/data')
+        self.assertIn('denied', result['error'])
+        self.assertEqual(result['dir'], '/blocked')
+        self.assertEqual(result['dataDir'], str(Path('/data').resolve()))
+        scan.assert_not_called()
+
+    def test_missing_folder_reports_unavailable(self):
+        with mock.patch.object(dashboard.os, 'scandir', side_effect=FileNotFoundError):
+            self.assertIn('unavailable', dashboard.inbox_response('/missing', '/data')['error'])
+
+    def test_readable_empty_and_disabled_inboxes_are_not_errors(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            result = dashboard.inbox_response(tmp, tmp)
+            self.assertNotIn('error', result)
+            self.assertEqual(result['files'], [])
+        self.assertIsNone(dashboard.inbox_response(None, '/data')['dir'])
+
+
 class DefaultInboxDirTest(unittest.TestCase):
     def test_non_windows_uses_home_downloads(self):
         with mock.patch.object(dashboard.sys, "platform", "darwin"):

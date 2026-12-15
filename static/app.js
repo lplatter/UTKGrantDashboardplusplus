@@ -2508,7 +2508,7 @@ async function refreshInbox() {
     const res = await fetch(api('/api/inbox'));
     INBOX = await res.json();
   } catch {
-    INBOX = null;
+    INBOX = { error: 'Could not check downloads. Check that the local dashboard is running.' };
   }
   const fresh = (INBOX && INBOX.files || [])
     .filter((f) => f.type === watchingKind && isNewFile(f) && isReady(f) && !belongsElsewhere(f));
@@ -2536,16 +2536,22 @@ function renderInbox() {
           ? ' — ' + coverageText(have.length > 1 ? 'together they cover' : 'it covers') : '')));
     }
   }
-  if (!INBOX || !INBOX.dir) {
-    boxes.pi_dashboard.append(el('div', { class: 'hint' },
-      'Not watching a downloads folder. Move each downloaded CSV into '
-      + folderLabel() + ' yourself, then click Reload data. (Point the dashboard '
-      + 'at your downloads folder with --downloads to get one-click imports.)'));
-    return;
-  }
   if (lastImport && Date.now() - lastImport.at < 60000) {
     boxes[lastImport.kind || 'detail'].append(el('div', { class: 'imported-note' },
       'Imported ' + lastImport.names.join(', ') + ' into ' + lastImport.into + ' ✓'));
+  }
+  if (!INBOX || INBOX.error || !INBOX.dir) {
+    const message = INBOX && INBOX.error
+      ? 'Download discovery unavailable: ' + INBOX.error
+      : 'Not watching a downloads folder.';
+    for (const box of Object.values(boxes)) {
+      box.append(el('div', { class: 'hint', role: 'status' }, message),
+        el('div', { class: 'hint' }, 'Copy the downloaded detail CSV into '
+          + ((INBOX && INBOX.dataDir) || folderLabel())
+          + ', then click Reread local files. For RPT3, use Choose summary CSV above.'),
+        el('button', { class: 'btn btn-x', onclick: refreshInbox }, 'Check again'));
+    }
+    return;
   }
   const files = INBOX.files || [];
   inboxBlock(boxes.pi_dashboard, 'pi_dashboard',

@@ -57,6 +57,11 @@ vm.runInContext(`
   renderSummary();
   if (input.portfolio) renderPortfolio();
   if (input.renderPeople) renderPeople();
+  if (input.inbox) {
+    DATA.files = [];
+    INBOX = input.inbox;
+    renderInbox();
+  }
 `, context);
 const result = vm.runInContext(`({
   evidence: GrantEvidence.assess(DATA.projects, DATA.today),
@@ -66,6 +71,7 @@ const result = vm.runInContext(`({
 result.summary = elements['#summary'].textContent;
 result.cards = (elements['#portfolio']?.children || []).map(c => c.dataset.project);
 result.people = elements['#people']?.textContent;
+result.inbox = elements['#inbox-detail']?.textContent;
 process.stdout.write(JSON.stringify(result));
 """
 
@@ -77,6 +83,16 @@ class EvidenceUI(unittest.TestCase):
                                  json.dumps(dict(projects=projects, **kwargs))],
                                 capture_output=True, text=True, check=True)
         return json.loads(result.stdout)
+
+    def test_download_permission_error_is_visible_in_detail_step(self):
+        result = self.render([project()], inbox=dict(
+            dir='/Downloads', dataDir='/dashboard/data', files=[],
+            error='Access to the downloads folder was denied by the operating system.'))
+        self.assertIn('Download discovery unavailable', result['inbox'])
+        self.assertIn('denied', result['inbox'])
+        self.assertIn('/dashboard/data', result['inbox'])
+        self.assertIn('Reread local files', result['inbox'])
+        self.assertNotIn('No new detail report', result['inbox'])
 
     def test_missing_payroll_is_not_zero_and_no_forecast_is_shown(self):
         result = self.render([project()], renderPeople=True)

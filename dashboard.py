@@ -35,6 +35,7 @@ import argparse
 import csv
 import io
 import json
+import os
 import re
 import shutil
 import sys
@@ -1251,6 +1252,27 @@ def save_config(data_dir, payload):
 # itself unless the front-end asks (which it only does for files that appeared
 # after you clicked a download link).
 
+def inbox_response(inbox_dir, data_dir, root=None):
+    """Distinguish an empty inbox from one the operating system won't let us read."""
+    result = {"dir": str(inbox_dir) if inbox_dir else None,
+              "dataDir": str(Path(data_dir).resolve()), "files": [], "unrecognized": []}
+    if inbox_dir is None:
+        return result
+    try:
+        # is_dir/access checks alone do not detect macOS folder privacy denial.
+        with os.scandir(inbox_dir) as entries:
+            next(entries, None)
+    except PermissionError:
+        result["error"] = "Access to the downloads folder was denied by the operating system."
+        return result
+    except OSError:
+        result["error"] = "The downloads folder is unavailable."
+        return result
+    result["files"] = scan_inbox(inbox_dir, data_dir, root)
+    result["unrecognized"] = scan_inbox_unrecognized(inbox_dir)
+    return result
+
+
 def scan_inbox(inbox_dir, data_dir, root=None):
     """Recognized CSV exports in the Downloads folder, newest first.
 
@@ -1564,11 +1586,8 @@ def make_handler(root_dir, inbox_dir=None):
                     self._send(400, json.dumps({"error": str(exc)}))
             elif path == "/api/inbox":
                 try:
-                    self._send(200, json.dumps({
-                        "dir": str(inbox_dir) if inbox_dir else None,
-                        "files": scan_inbox(inbox_dir, self._data_dir(query), root_dir),
-                        "unrecognized": scan_inbox_unrecognized(inbox_dir),
-                    }))
+                    self._send(200, json.dumps(
+                        inbox_response(inbox_dir, self._data_dir(query), root_dir)))
                 except Exception as exc:
                     self._send(400, json.dumps({"error": str(exc)}))
             else:
