@@ -1647,9 +1647,11 @@ function renderPeople() {
 function renderPayrollReconciliation() {
   const box = $('#payroll-reconciliation');
   if (!box) return;
+  const summaryLabel = DATA.rpt3?.selected ? 'RPT3 summary' : 'FDI summary';
   box.replaceChildren(el('p', { class: 'hint' },
-    'All grants · Net posted salary and fringe, including credits and reversals. '
-    + 'This compares loaded detail history with the selected summary; matching totals do not establish complete employee attribution or identical report periods.'));
+    summaryLabel + ' is Oracle’s reported category total. RPT007 transaction total is the dashboard’s sum of individual transactions, '
+    + 'with duplicates removed and credits included. Difference = transaction total minus summary.'),
+    el('p', { class: 'hint' }, 'All grants · Matching totals do not establish complete employee attribution or identical report periods.'));
   const reports = DATA.payrollReconciliation || [];
   if (!reports.some((r) => r.hasDetail)) {
     box.append(el('p', {}, 'Load an expenditure detail CSV to reconcile payroll.'));
@@ -1671,7 +1673,7 @@ function renderPayrollReconciliation() {
         + ' · Latest charge: ' + (report.latestCharge || 'unavailable')
         + (report.gaps.length ? ' · Coverage gaps need review' : '')));
     const totals = el('table', { class: 'cats payroll-totals' },
-      el('tr', {}, ...['Category', 'Summary', 'Detail', 'Detail − summary', 'Without employee ID'].map((v) => el('th', {}, v))));
+      el('tr', {}, ...['Category', summaryLabel, 'RPT007 transaction total', 'Difference', 'Without employee ID'].map((v) => el('th', {}, v))));
     const cash = (v) => v === null || v === undefined ? '—' : fmtCents.format(v);
     for (const [key, label] of [['salary', 'Salary'], ['fringe', 'Fringe']]) {
       const c = report.comparisons[key];
