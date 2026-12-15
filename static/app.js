@@ -348,7 +348,9 @@ function renderAll() {
 function renderStatus() {
   const recognized = DATA.files.filter((f) => !['unrecognized', 'rpt3'].includes(f.type)
     && (!DATA.rpt3?.selected || f.type !== 'pi_dashboard'));
-  const skipped = DATA.files.filter((f) => f.reason);
+  // Raw CSVs are not automatically read. With a validated summary selected,
+  // their presence is informational; freshness belongs to the active data.
+  const skipped = DATA.files.filter((f) => f.reason && !(f.type === 'rpt3' && DATA.rpt3?.selected));
   const parts = DATA.rpt3?.selected
     ? `RPT3 summary · ${DATA.rpt3.projectCount} projects · ${DATA.rpt3.rowCount} categories`
       + (recognized.length ? ` · ${recognized.length} detail exports` : '')
@@ -358,7 +360,7 @@ function renderStatus() {
     : `No exports read from ${folderLabel()} yet`;
   const where = PI ? `${folderLabel()} · ` : '';
   const note = skipped.length
-    ? ` · ${skipped.length} file${skipped.length === 1 ? '' : 's'} not recognized (see below)` : '';
+    ? ` · ${skipped.length} file${skipped.length === 1 ? '' : 's'} need review (see below)` : '';
   // a top-up that landed shows up here first: the history now runs later
   const cov = DATA.coverage
     ? ` · detail history through ${DATA.coverage.to}`
@@ -563,6 +565,14 @@ function renderFreshness() {
       + ' · Report run: ' + (source.runDate ? reportDateLabel(source.runDate) : 'unknown or inconsistent') + ' · Window: '
       + (source.windows || []).map(w => w.join(' → ')).join('; '))) : [el('p', { class: 'hint' }, 'No source dates available.')])));
   box.append(sources);
+  const rawSummaries = (DATA.files || []).filter(f => f.type === 'rpt3');
+  if (DATA.rpt3?.selected && rawSummaries.length) {
+    box.append(el('details', { class: 'freshness-sources' },
+      el('summary', {}, 'Other local summary files (' + rawSummaries.length + ')'),
+      el('p', { class: 'hint' }, 'The dashboard uses your validated saved summary. These raw CSVs are not read automatically '
+        + 'and have not been compared with it. To use a different export, select it with Choose summary CSV below.'),
+      ...rawSummaries.map(f => el('p', { class: 'hint' }, f.name))));
+  }
 }
 
 /* ----- portfolio summary ----- */

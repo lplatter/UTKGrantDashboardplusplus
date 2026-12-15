@@ -100,6 +100,9 @@ The requested PI parameter and award PI do not establish project ownership.
 Only validated PI-specific rows are stored in `data/.rpt3-summary.json`.
 The selector does not copy the raw summary into `data/`. Merely putting an
 RPT3 CSV there does not activate it: use **Choose summary CSV** to import it.
+When a validated RPT3 summary is active, raw CSVs in the folder appear under
+**Other local summary files** in Data & imports, without a warning banner.
+They are not automatically compared with the saved summary for freshness.
 Manual summary selection accepts up to **1,500,000 bytes**; larger summaries
 require the download watcher.
 
