@@ -22,7 +22,9 @@ function folderLabel(pi) {
   return root + '/' + (name ? name : '');
 }
 let saveTimer = null;
-let personColors = new Map();  // name -> color, assigned by the summary chart
+let personColors = new Map();  // stable person key -> chart color
+const personKey = (p) => PayrollIdentity.key(p);
+const detectedPerson = (p) => PayrollIdentity.match(p, DATA.people);
 let cardModel = null;          // per-award projection model, built by renderSummary
 
 /* ---------- tiny DOM + format helpers ---------- */
@@ -269,21 +271,21 @@ function initConfig() {
   CFG.escalation = CFG.escalation && typeof CFG.escalation === 'object'
     ? CFG.escalation : { ut: 0.03, gra: 0.05, fees: 0.02 };
   $('#show-notes').checked = !!CFG.ui.showNotes;
-  // merge in newly-detected payroll people (matched by name) — except the
-  // ones removed from the table by hand, which stay removed until restored
-  CFG.hiddenPeople = Array.isArray(CFG.hiddenPeople) ? CFG.hiddenPeople : [];
-  const known = new Set(CFG.people.map((p) => p.name).concat(CFG.hiddenPeople));
+  const migrated = PayrollIdentity.migrate(CFG, DATA.people);
+  const known = new Set(CFG.people.filter((p) => p.personKey).map(personKey).concat(CFG.hiddenPeople));
+  let added = false;
   for (const det of DATA.people) {
-    if (known.has(det.name)) continue;
+    if (known.has(personKey(det))) continue;
     CFG.people.push({
-      id: uid(),
-      name: det.name,
+      id: uid(), personKey: personKey(det), name: det.name,
       monthlySalary: det.monthlySalary || 0,
-      fringeRate: det.fringeRate ?? 0,
-      annualFees: det.annualFees || 0,
+      fringeRate: det.fringeRate ?? 0, annualFees: det.annualFees || 0,
       source: 'payroll',
     });
+    added = true;
   }
+  if (added) PayrollIdentity.migrate(CFG, DATA.people);
+  if (migrated || added) save();
 }
 
 function save() {
@@ -337,6 +339,7 @@ function renderAll() {
   renderSummary();
   renderPortfolio();
   renderPeople();
+  renderPayrollReconciliation();
   renderCharges();
   renderGetData();
 }
@@ -568,7 +571,7 @@ function renderSummary() {
     if (evidence.noHistory.length) reasons.push('No completed-month transaction history for ' + evidence.noHistory.map((p) => p.id).join(', ') + '.');
     if (evidence.stale.length) reasons.push(`Refresh detail coverage through ${evidence.through}.`);
     if (evidence.gaps.length) reasons.push('The recent transaction coverage has gaps.');
-    if (evidence.unmatchedPayroll.length) reasons.push('Payroll costs could not be linked to named people for '
+    if (evidence.unmatchedPayroll.length) reasons.push('Payroll costs could not be linked to verified employees for '
       + evidence.unmatchedPayroll.map((p) => p.id).join(', ') + '.');
     box.append(el('div', { class: 'sim-card evidence-note', id: 'scenario-evidence' },
       el('h3', {}, evidence.payrollLabel),
@@ -615,7 +618,8 @@ function renderSummary() {
   // brings back someone payroll hasn't paid lately)
   const team = [];
   for (const person of CFG.people) {
-    const det = DATA.people.find((d) => d.name === person.name);
+    const det = detectedPerson(person);
+    if (person.identityReview || (det && det.identityStatus && det.identityStatus !== 'employee_id')) continue;
     if (person.endMonth && person.endMonth < curMonth) continue;
     const shares = supportShares(person, det);
     if (!shares.length) continue;
@@ -860,20 +864,20 @@ function renderSummary() {
   // (history from payroll, projection from the People table incl. expected
   // ends and pay changes), gray for spending not tied to a person
   const projStart = histMonths.length;
-  const cfgByName = new Map(CFG.people.map((p) => [p.name, p]));
-  const teamByName = new Map(team.map((t) => [t.person.name, t]));
-  const candidates = new Map();  // name -> detected record
+  const cfgByKey = new Map(CFG.people.map((p) => [personKey(p), p]));
+  const teamByKey = new Map(team.map((t) => [personKey(t.person), t]));
+  const candidates = new Map();  // stable person key -> detected record
   for (const d of DATA.people) {
     if (Object.keys(d.salaryHistory || {}).some((m) => m >= (histMonths[0] || curMonth) && m <= curMonth)) {
-      candidates.set(d.name, d);
+      candidates.set(personKey(d), d);
     }
   }
-  for (const t of team) candidates.set(t.person.name, t.det);
+  for (const t of team) candidates.set(personKey(t.person), t.det);
 
   const persons = [...candidates.entries()].map(([name, det]) => {
-    const cfg = cfgByName.get(name);
+    const cfg = cfgByKey.get(name);
     const histFringe = (cfg ? cfg.fringeRate : det.fringeRate) || 0;
-    const inTeam = teamByName.get(name);
+    const inTeam = teamByKey.get(name);
     const byProj = det.salaryByProject || {};
     const feesByProj = det.feesByProject || {};
     const values = timeline.map((m, i) => {
@@ -904,7 +908,7 @@ function renderSummary() {
       return (!d.facultySalary || (d.paidMonthNums || []).includes(mm) ? loaded : 0) + fees;
     });
     return {
-      name,
+      key: name, name: PayrollIdentity.label(det) || cfg?.name || name,
       values,
       total: values.reduce((a, b) => a + b, 0),
       // rank on history only: config edits (pay changes, expected ends)
@@ -928,8 +932,8 @@ function renderSummary() {
   }
   // publish the color assignment so the People table can match it
   personColors = new Map();
-  persons.slice(0, PERSON_COLORS.length).forEach((p, i) => personColors.set(p.name, PERSON_COLORS[i]));
-  rest.forEach((p) => personColors.set(p.name, 'var(--series-4)'));
+  persons.slice(0, PERSON_COLORS.length).forEach((p, i) => personColors.set(p.key, PERSON_COLORS[i]));
+  rest.forEach((p) => personColors.set(p.key, 'var(--series-4)'));
   barSeries.push({
     name: 'non-personnel', color: 'var(--muted)',
     values: timeline.map((m, i) => {
@@ -1157,32 +1161,32 @@ function renderPortfolio() {
       // cost attributable to it — the exact model the summary uses
       const otherT = canProject ? cardModel.projectOtherTrend(p) : 0;
       const fa = (CFG.overrides[p.id] || {}).faRate ?? p.faRate ?? 0;
-      const cfgByName = new Map(CFG.people.map((cp) => [cp.name, cp]));
-      const detByName = new Map(DATA.people.map((d) => [d.name, d]));
-      const teamByName = new Map((cardModel ? cardModel.team : []).map((t) => [t.person.name, t]));
+      const cfgByKey = new Map(CFG.people.map((cp) => [personKey(cp), cp]));
+      const detByKey = new Map(DATA.people.map((d) => [personKey(d), d]));
+      const teamByKey = new Map((cardModel ? cardModel.team : []).map((t) => [personKey(t.person), t]));
       const names = new Set();
       for (const d of DATA.people) {
-        if ((d.salaryByProject || {})[p.id] || (d.feesByProject || {})[p.id]) names.add(d.name);
+        if ((d.salaryByProject || {})[p.id] || (d.feesByProject || {})[p.id]) names.add(personKey(d));
       }
       if (canProject) {
         for (const t of cardModel.team) {
           const shares = (t.det.support && t.det.support.shares) || [];
-          if (shares.some((s) => s.project === p.id && (s.pct || 0) > 0)) names.add(t.person.name);
+          if (shares.some((s) => s.project === p.id && (s.pct || 0) > 0)) names.add(personKey(t.person));
         }
       }
       const barSeries = [];
       for (const name of names) {
-        const d = detByName.get(name);
+        const d = detByKey.get(name);
         const hist = (d && (d.salaryByProject || {})[p.id]) || {};
         const feesHist = (d && (d.feesByProject || {})[p.id]) || {};
-        const fr = ((cfgByName.get(name) || d || {}).fringeRate) || 0;
-        const t = teamByName.get(name);
+        const fr = ((cfgByKey.get(name) || d || {}).fringeRate) || 0;
+        const t = teamByKey.get(name);
         const values = timeline.map((m, i) => {
           if (i < projStart) return (hist[m] || 0) * (1 + fr) * (1 + fa) + (feesHist[m] || 0);
           return (canProject && t) ? cardModel.personCostOn(p.id, t, m) : 0;
         });
         if (values.some((v) => v > 1)) {
-          barSeries.push({ name, color: personColors.get(name) || 'var(--ink-2)', values });
+          barSeries.push({ name: (d && PayrollIdentity.label(d)) || cfgByKey.get(name)?.name || name, color: personColors.get(name) || 'var(--ink-2)', values });
         }
       }
       barSeries.push({
@@ -1258,10 +1262,10 @@ function renderPortfolio() {
           el('td', {},
             el('span', {
               class: 'dot',
-              style: `background:${personColors.get(person.name) || 'var(--muted)'};margin-right:6px`,
-              title: personColors.has(person.name) ? 'color matches the summary chart' : '',
+              style: `background:${personColors.get(personKey(person)) || 'var(--muted)'};margin-right:6px`,
+              title: personColors.has(personKey(person)) ? 'color matches the summary chart' : '',
             }),
-            person.name,
+            PayrollIdentity.label(person),
             person.faculty ? el('span', { class: 'badge', style: 'margin-left:6px' }, 'PI summer') : null),
           el('td', {}, stale ? '—' : money(person.monthly, '/mo')),
           el('td', { class: 'muted-cell' }, 'last paid ' + fmtMonth(person.lastPaid))));
@@ -1343,6 +1347,7 @@ function monthInput(value, onSet, placeholder) {
 }
 
 function supportLabel(support) {
+  if (support?.review) return support.month + ': planning split needs review';
   // "Jun 2026: DOE DE-SC0023122 50% · Princeton SUB0000919 50%"
   if (!support || !support.shares || !support.shares.length) return '—';
   const parts = support.shares.map((s) => {
@@ -1470,7 +1475,7 @@ function renderPeople() {
     el('b', {}, evidence.missing.length ? evidence.payrollLabel
       : DATA.people.length ? `${DATA.people.length} people found in loaded reports` : 'No named payroll records found'),
     el('p', { class: 'hint' }, 'Past salary charges link people to projects in the loaded period. '
-      + 'They do not establish current appointments or future commitments. People are grouped by name; review matches when names are shared or change.'),
+      + 'They do not establish current appointments or future commitments. Payroll is grouped by employee ID. Names without IDs remain separate and require review; see Payroll reconciliation for unidentified charges.'),
     evidence.missing.length ? el('button', { class: 'btn', onclick: () => $('#getdata-btn').click() },
       'Load transaction details') : null);
   if (!CFG.people.length && !CFG.hiddenPeople.length) {
@@ -1490,7 +1495,7 @@ function renderPeople() {
     supportShares(person, det).some((sh) => filter.selectedSet.has(sh.project));
 
   for (const person of CFG.people) {
-    const det = DATA.people.find((d) => d.name === person.name);
+    const det = detectedPerson(person);
     const grayedOut = filter.filterActive && !onSelected(person, det);
     const numIn = (key, scale, step) => amountInput({
       step: step || 1,
@@ -1509,10 +1514,15 @@ function renderPeople() {
           type: 'text', value: person.name, title: person.name,
           oninput: (e) => { person.name = e.target.value; save(); },
         }),
+        det ? el('div', { class: 'hint' }, det.employeeId
+          ? 'Employee ID ' + det.employeeId + (det.name !== person.name ? ' · Report name: ' + det.name : '')
+          : 'Employee ID missing — identity not verified') : null,
+        person.identityReview ? el('div', { class: 'hint identity-warning' }, person.identityReview) : null,
+        det?.support?.review ? el('div', { class: 'hint identity-warning' }, det.support.review) : null,
         el('span', {
           class: 'dot',
-          style: `background:${personColors.get(person.name) || 'var(--muted)'};margin-left:5px`,
-          title: (personColors.has(person.name)
+          style: `background:${personColors.get(personKey(person)) || 'var(--muted)'};margin-left:5px`,
+          title: (personColors.has(personKey(person))
             ? 'color matches this person in the summary chart'
             : 'gray: not part of the summary projection (no recent payroll match)')
             + (det && det.facultySalary
@@ -1527,8 +1537,8 @@ function renderPeople() {
             + (person.source === 'payroll' ? ' (payroll won\'t add them back; a Restore link appears below)' : ''),
           onclick: () => {
             CFG.people = CFG.people.filter((p) => p !== person);
-            if (person.source === 'payroll' && person.name && !CFG.hiddenPeople.includes(person.name)) {
-              CFG.hiddenPeople.push(person.name);
+            if (person.source === 'payroll' && !CFG.hiddenPeople.includes(personKey(person))) {
+              CFG.hiddenPeople.push(personKey(person));
             }
             save(); renderSummary(); renderPortfolio(); renderPeople();
           },
@@ -1576,7 +1586,9 @@ function renderPeople() {
     escIn('gra', 'annual raise for graduate assistants (detected from payroll type)'), '% · fees/tuition ',
     escIn('fees', 'annual increase applied to fees and tuition'), '%');
 
-  const hidden = CFG.hiddenPeople.filter((name) => DATA.people.some((d) => d.name === name));
+  const hidden = DATA.people.filter((d) => CFG.hiddenPeople.includes(personKey(d))).map(PayrollIdentity.label)
+    .concat(CFG.hiddenPeople.filter((value) => PayrollIdentity.candidates(value, DATA.people).length > 1)
+      .map((value) => value + ' (ambiguous employee match)'));
   const hiddenRow = hidden.length ? el('div', { class: 'hint hidden-people' },
     'Removed, though payroll lists them: ' + hidden.join(', ') + ' ',
     el('button', {
@@ -1589,6 +1601,78 @@ function renderPeople() {
     }, 'Restore')) : null;
 
   box.replaceChildren(...[status, el('div', { class: 'people-wrap' }, tbl), escRow, hiddenRow].filter(Boolean));
+}
+
+function renderPayrollReconciliation() {
+  const box = $('#payroll-reconciliation');
+  if (!box) return;
+  box.replaceChildren(el('p', { class: 'hint' },
+    'All grants · Net posted salary and fringe, including credits and reversals. '
+    + 'This compares loaded detail history with the selected summary; matching totals do not establish complete employee attribution or identical report periods.'));
+  const reports = DATA.payrollReconciliation || [];
+  if (!reports.some((r) => r.hasDetail)) {
+    box.append(el('p', {}, 'Load an expenditure detail CSV to reconcile payroll.'));
+    return;
+  }
+  box.append(el('p', { class: 'hint' }, DATA.rpt3?.selected
+    ? 'Summary: RPT3 · Report run: ' + (DATA.rpt3.runDate || 'unavailable')
+    : 'Summary: FDI · Check the export dates before comparing periods.'));
+  for (const report of reports) {
+    const matched = ['salary', 'fringe'].every((k) => report.comparisons[k].status === 'match');
+    const missing = ['salary', 'fringe'].some((k) => report.comparisons[k].status === 'unavailable');
+    const unresolved = report.people.filter((p) => p.identityStatus !== 'employee_id');
+    const card = el('article', { class: 'payroll-card', 'data-project': report.project },
+      el('h3', {}, report.name + ' · ' + report.project),
+      el('p', { class: matched ? 'have-note' : 'identity-warning' },
+        missing ? 'Comparison unavailable — summary category or detail missing'
+          : matched ? 'Salary and fringe totals match (to the cent)' : 'Totals differ — review report dates and coverage'),
+      el('p', { class: 'hint' }, 'Detail window: ' + (report.window ? report.window.join(' → ') : 'unavailable')
+        + ' · Latest charge: ' + (report.latestCharge || 'unavailable')
+        + (report.gaps.length ? ' · Coverage gaps need review' : '')));
+    const totals = el('table', { class: 'cats payroll-totals' },
+      el('tr', {}, ...['Category', 'Summary', 'Detail', 'Detail − summary', 'Without employee ID'].map((v) => el('th', {}, v))));
+    const cash = (v) => v === null || v === undefined ? '—' : fmtCents.format(v);
+    for (const [key, label] of [['salary', 'Salary'], ['fringe', 'Fringe']]) {
+      const c = report.comparisons[key];
+      totals.append(el('tr', {}, el('td', {}, label),
+        ...[c.summary, c.detail, c.difference, report.hasDetail ? c.unidentified : null]
+          .map((v) => el('td', { class: 'num' }, cash(v)))));
+    }
+    card.append(el('div', { class: 'payroll-scroll' }, totals));
+    if (unresolved.length) {
+      const count = unresolved.reduce((n, p) => n + p.salaryRows + p.fringeRows, 0);
+      card.append(el('p', { class: 'identity-warning' },
+        count + ' payroll records lack an employee ID. These amounts remain in grant spending; '
+        + 'they are not verified employee matches. Conversion charges require a historical payroll breakdown.'));
+    }
+    if (report.unclassifiedLaborRows) card.append(el('p', { class: 'identity-warning' },
+      report.unclassifiedLaborRows + ' labor records could not be classified as salary or fringe and are excluded from this comparison.'));
+    const detail = el('details', { class: 'payroll-people', open: unresolved.length ? true : null },
+      el('summary', {}, 'People and unidentified charges (' + report.people.length + ')'));
+    const people = el('table', { class: 'cats' }, el('tr', {},
+      ...['Person', 'Identity', 'Salary', 'Fringe', 'Credits (included)', 'Dates / source'].map((v) => el('th', {}, v))));
+    for (const p of report.people) {
+      const state = p.employeeId ? 'Employee ID ' + p.employeeId
+        : p.identityStatus === 'ambiguous_name' ? 'Shared name; ID missing'
+          : p.identityStatus === 'name_only' ? 'Name only; ID missing' : 'No name or ID';
+      people.append(el('tr', { class: p.employeeId ? '' : 'unattributed-row' },
+        el('td', {}, p.name, p.aliases.length > 1
+          ? el('div', { class: 'hint' }, 'Names in reports: ' + p.aliases.join(' / ')) : null),
+        el('td', {}, state), ...[p.salary, p.fringe, p.credits].map((v) => el('td', { class: 'num' }, cash(v))),
+        el('td', {}, (p.firstDate || 'undated') + ' → ' + (p.lastDate || 'undated'),
+          el('div', { class: 'hint' }, p.sources.join(', ')))));
+    }
+    detail.append(el('div', { class: 'payroll-scroll' }, people));
+    const months = el('details', {}, el('summary', {}, 'Monthly salary and fringe by person'));
+    const monthly = el('table', { class: 'cats' }, el('tr', {},
+      ...['Month', 'Person', 'Salary', 'Fringe'].map((v) => el('th', {}, v))));
+    for (const p of report.people) for (const [month, amounts] of Object.entries(p.monthly)) {
+      monthly.append(el('tr', {}, el('td', {}, month), el('td', {}, PayrollIdentity.label(p)),
+        el('td', { class: 'num' }, cash(amounts.salary)), el('td', { class: 'num' }, cash(amounts.fringe))));
+    }
+    months.append(el('div', { class: 'payroll-scroll' }, monthly));
+    detail.append(months); card.append(detail); box.append(card);
+  }
 }
 
 /* ----- portfolio summary figure: balance line over stacked cost bars ----- */
@@ -1877,7 +1961,7 @@ async function refreshCharges() {
 }
 
 function chargeMatches(c, q) {
-  const hay = `${c.project} ${c.date || ''} ${c.category} ${c.type} ${c.person} `
+  const hay = `${c.project} ${c.date || ''} ${c.category} ${c.type} ${c.person} ${c.personId || ''} `
     + `${c.trx} ${c.desc || ''} ${c.vendor || ''} ${c.amount}`;
   return q.split(/\s+/).every((w) => !w || hay.toLowerCase().includes(w));
 }
@@ -1965,11 +2049,11 @@ function renderChargesResults() {
 
   const rows = new Map();  // category \0 type \0 person (\0 project) -> row
   for (const c of charges) {
-    const key = `${c.category} ${c.type} ${c.person}`
+    const key = `${c.category}\u0000${c.type}\u0000${c.personKey || c.person}`
       + (multi ? ` ${c.project}` : '');
     let r = rows.get(key);
     if (!r) {
-      r = { category: c.category, type: c.type, person: c.person,
+      r = { category: c.category, type: c.type, person: c.person + (c.personId ? ' · ID ' + c.personId : ''),
             project: c.project, byMonth: {}, total: 0 };
       rows.set(key, r);
     }
@@ -2037,7 +2121,7 @@ function renderChargesResults() {
       el('th', {}, 'Category'), el('th', {}, 'Type'),
       hasDesc ? el('th', {}, 'Description') : null,
       hasVend ? el('th', {}, 'Vendor') : null,
-      el('th', {}, 'Person'), el('th', {}, 'Trx #'), el('th', {}, 'Amount')));
+      el('th', {}, 'Person'), el('th', {}, 'Employee ID'), el('th', {}, 'Trx #'), el('th', {}, 'Amount')));
   for (const c of shown) {
     tbl.append(el('tr', {},
       el('td', {}, c.date || el('span', { class: 'muted-cell' }, 'no date')),
@@ -2047,6 +2131,7 @@ function renderChargesResults() {
       hasDesc ? el('td', { class: 'desc-cell', title: c.desc || '' }, c.desc || '') : null,
       hasVend ? el('td', { class: 'desc-cell', title: c.vendor || '' }, c.vendor || '') : null,
       el('td', {}, c.person),
+      el('td', { class: 'muted-cell' }, c.personId || '—'),
       el('td', { class: 'muted-cell' }, c.trx),
       el('td', { class: c.amount < -0.005 ? 'neg' : '' }, fmtCents.format(c.amount))));
   }

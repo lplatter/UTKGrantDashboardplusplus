@@ -383,3 +383,13 @@ input.url-box { width: 100%; font-size: 11.5px; color: var(--ink-2); }
 .foot code { font-size: 11.5px; }
 .foot-links { margin-top: 8px; }
 .foot-links a { color: var(--ink-2); }
+/* Payroll reconciliation keeps source totals and identity gaps separate. */
+.payroll-card { border: 1px solid var(--border); border-radius: 10px; padding: 18px; margin: 16px 0; }
+.payroll-card h3 { margin: 0 0 10px; }
+.payroll-scroll { overflow-x: auto; margin: 12px 0; }
+.payroll-scroll table { width: 100%; min-width: 650px; }
+.payroll-scroll th { text-align: left; }
+.payroll-scroll .num { text-align: right; white-space: nowrap; }
+.identity-warning { color: var(--warning, #d99a3b); }
+.unattributed-row { background: rgba(217, 154, 59, .08); }
+.payroll-people > summary, .payroll-people details > summary { cursor: pointer; margin-top: 12px; }

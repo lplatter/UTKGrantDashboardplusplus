@@ -24,6 +24,7 @@ HARNESS = r"""
 const fs = require('fs'), vm = require('vm');
 const root = process.argv[1], input = JSON.parse(process.argv[2]);
 const GrantEvidence = require(root + '/static/evidence.js');
+const PayrollIdentity = require(root + '/static/payroll.js');
 class Element {
   constructor(tag) {
     this.tag = tag; this.nodeType = 1; this.children = []; this.dataset = {};
@@ -44,19 +45,21 @@ const document = {
   addEventListener(){}, querySelectorAll(){return [];},
   querySelector: selector => elements[selector] ||= new Element('div'),
 };
-const context = vm.createContext({document, GrantEvidence, location:{search:''}, URLSearchParams,
+const context = vm.createContext({document, GrantEvidence, PayrollIdentity, location:{search:''}, URLSearchParams,
   console, setTimeout, clearTimeout, Intl});
 let src = fs.readFileSync(root + '/static/app.js','utf8').split('/* ---------- wiring ---------- */')[0];
 vm.runInContext(src, context);
 context.input=input;
 vm.runInContext(`
-  DATA = {today:'2026-12-15', projects:input.projects, people:[], flags:[], rpt3:{selected:true}};
+  DATA = {today:'2026-12-15', projects:input.projects, people:input.detected || [], flags:[], rpt3:{selected:true},
+          payrollReconciliation:input.reconciliation || []};
   CFG = {ui:{excluded:input.excluded || []}, people:input.people || [], overrides:{},
          hiddenPeople:[], escalation:{ut:0.03,gra:0.05,fees:0.02}};
   cardModel = {stale:true};
   renderSummary();
   if (input.portfolio) renderPortfolio();
   if (input.renderPeople) renderPeople();
+  if (input.reconciliation) renderPayrollReconciliation();
   if (input.inbox) {
     DATA.files = [];
     INBOX = input.inbox;
@@ -67,11 +70,14 @@ const result = vm.runInContext(`({
   evidence: GrantEvidence.assess(DATA.projects, DATA.today),
   modelReady: cardModel !== null,
   selected: cardModel ? [...cardModel.selectedSet] : [],
+  teamKeys: cardModel ? cardModel.team.map(t => personKey(t.person)) : [],
+  colorKeys: [...personColors.keys()],
 })`,context);
 result.summary = elements['#summary'].textContent;
 result.cards = (elements['#portfolio']?.children || []).map(c => c.dataset.project);
 result.people = elements['#people']?.textContent;
 result.inbox = elements['#inbox-detail']?.textContent;
+result.reconciliation = elements['#payroll-reconciliation']?.textContent;
 process.stdout.write(JSON.stringify(result));
 """
 
@@ -148,7 +154,7 @@ class EvidenceUI(unittest.TestCase):
         p=project(detail=True); p['monthlyParts']['2026-11']['personnel']=200
         result=self.render([p])
         self.assertFalse(result['modelReady'])
-        self.assertIn('Payroll costs could not be linked to named people', result['summary'])
+        self.assertIn('Payroll costs could not be linked to verified employees', result['summary'])
 
     def test_unknown_status_is_visible_without_entering_scenario(self):
         p=project(); p['status']='Unknown'
@@ -156,6 +162,45 @@ class EvidenceUI(unittest.TestCase):
         self.assertEqual(result['cards'], [p['id']])
         self.assertFalse(result['modelReady'])
         self.assertIn('Selected scenario · 0 of 1 grants', result['summary'])
+
+    def test_recent_unidentified_salary_blocks_even_with_identified_people(self):
+        p = project(detail=True)
+        p['personnel'] = [dict(name='Alex', personKey='employee:001')]
+        p['unattributedRecentSalaryRows'] = 1
+        result = self.render([p])
+        self.assertFalse(result['modelReady'])
+        self.assertIn('Payroll coverage needs review', result['summary'])
+
+    def test_same_name_employees_remain_separate_in_charts_and_people_table(self):
+        p = project(detail=True)
+        detected = [dict(name='Alex Doe', personKey='employee:' + ident, employeeId=ident,
+                         identityStatus='employee_id', sharedName=True, monthlySalary=100,
+                         fringeRate=.2, annualFees=0, lastPaid='2026-11',
+                         salaryHistory={'2026-11':100}, salaryByProject={'SPN900001':{'2026-11':100}},
+                         feesByProject={}, paidMonthNums=[11], facultySalary=False,
+                         support=dict(month='2026-11', shares=[dict(project='SPN900001', amount=100, pct=1)]))
+                    for ident in ('001', '002')]
+        config = [dict(id='scenario-' + d['employeeId'], source='payroll', **d) for d in detected]
+        result = self.render([p], detected=detected, people=config, renderPeople=True, portfolio=True)
+        self.assertEqual(result['teamKeys'], ['employee:001', 'employee:002'])
+        self.assertIn('employee:001', result['colorKeys'])
+        self.assertIn('employee:002', result['colorKeys'])
+        self.assertIn('Employee ID 001', result['people'])
+        self.assertIn('Employee ID 002', result['people'])
+
+    def test_reconciliation_renders_matching_totals_and_unidentified_warning(self):
+        comparison = dict(summary=150, detail=150, difference=0, unidentified=50, status='match')
+        report = dict(project='SPN900001', name='Demo', hasDetail=True, window=['2024-01-01','2026-12-15'],
+                      latestCharge='2026-11-30', gaps=[], comparisons=dict(salary=comparison, fringe=comparison),
+                      unclassifiedLaborRows=0, people=[dict(name='Unidentified historical charges', employeeId=None,
+                      personKey=None, identityStatus='unidentified', salaryRows=1, fringeRows=1,
+                      aliases=[], salary=50, fringe=50, credits=-10, firstDate='2024-01-01', lastDate='2024-02-01',
+                      sources=['UT Conversion Costs'], monthly={'2024-01':dict(salary=50, fringe=50)})])
+        result = self.render([project(detail=True)], reconciliation=[report])
+        self.assertIn('Salary and fringe totals match', result['reconciliation'])
+        self.assertIn('2 payroll records lack an employee ID', result['reconciliation'])
+        self.assertIn('UT Conversion Costs', result['reconciliation'])
+        self.assertIn('Unidentified historical charges', result['reconciliation'])
 
 
 if __name__ == '__main__':

@@ -54,6 +54,8 @@ manual ownership confirmation and never bypasses filtering on raw reports.
   permission to rebudget.
 - **People:** named payroll history, observed support splits, and editable
   assumptions for hires, departures, pay changes, and future funding.
+- **Payroll reconciliation:** per-grant salary and fringe comparisons, employee
+  attribution, unidentified charges, included credits, and monthly breakdowns.
 - **Charge lookup:** dated and undated transactions, expenditure types,
   descriptions, vendors, and transaction numbers from loaded detail exports.
 
@@ -157,8 +159,9 @@ Oracle exports a cartesian product of labor and non-labor rows. The parser
 deduplicates each side separately, both within files and across files.
 Transaction identity includes project, transaction number, date, type, person
 identifiers where available, amount to the cent, and descriptive fields.
-The app does not automatically reconcile every export against an independent
-payroll system or RPT3 summary.
+Payroll reconciliation compares deduplicated labor totals with the selected
+RPT3 or FDI summary. It does not connect to an independent payroll system or
+establish that report periods are equivalent.
 
 Imports refresh the page automatically. **Reread local files** only reads
 files already on disk; it does not download reports. Detail parsing is cached
@@ -167,10 +170,19 @@ until files change, and the header displays progress.
 ## People, salary attribution, and planning limits
 
 Project numbers tie charges to grants. Historical salary totals are net of
-credits and reversals. Employee numbers participate in transaction
-deduplication, but the People table currently groups by **name**. Shared or
-changed names need review; stable employee-ID grouping is not yet implemented
-throughout the UI.
+credits and reversals. Employee numbers are retained as strings, including
+leading zeros, and used throughout people matching, grant histories, charts,
+support splits, and charge lookup. Different IDs with the same name stay
+separate; names attached to one ID remain aliases of the same person.
+Name-only records stay separate and explicitly unverified; a matching name
+alone never attaches their charges to an employee ID.
+
+Payroll reconciliation displays summary, detail, difference, and amounts
+without employee IDs for salary and fringe on every grant. Expand a grant
+for employee totals, aliases, date ranges, sources, credits, and monthly
+history. Missing detail or summary categories appear as unavailable, not zero.
+Matching totals are assessed to the cent using decimal aggregation; compare
+report dates and coverage before interpreting a difference.
 
 Historical rows such as **UT Conversion Costs** may lack both names and
 employee IDs. They remain in grant spending but cannot be assigned to named
@@ -187,9 +199,19 @@ independently verified rates.
 
 People values are editable and saved locally; existing saved values are not
 automatically overwritten when a refreshed report changes an estimate.
+Legacy name-based settings migrate to an employee key only when the name or
+alias has exactly one match; values and hidden-person choices are preserved.
+Ambiguous or missing identities remain flagged for review and excluded from
+forecasts. Manual scenario people are not automatically merged with payroll.
 Use **change split**, expected end dates, and scheduled pay changes for
 scenarios. Removing a payroll person keeps them hidden until restored.
 These edits affect forecasts, not historical charges.
+
+Recent salary rows without employee IDs block the selected scenario forecast,
+even when other employees on the grant are identified. Older unidentified
+conversion charges remain visible without being treated as current payroll.
+A latest-month net credit or negative grant share requires a reviewed planning
+split rather than automatically supplying a misleading allocation.
 
 Planning uses salary, fringe, support shares, fees, and each award's F&A rate.
 Selected RPT3 summaries supply the sponsor F&A rate, including zero; otherwise
@@ -273,6 +295,7 @@ it there. Parsed data is cached for the three most recently viewed folders.
 python3 -m unittest discover tests
 node --check static/app.js
 node --check static/summary.js
+node --check static/payroll.js
 ```
 
 Tests cover summary ownership filtering and atomic replacement, dates,

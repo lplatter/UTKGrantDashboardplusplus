@@ -50,6 +50,7 @@ from urllib.parse import parse_qs, urlparse
 import spn_reports
 import rpt3
 import detail_import
+import payroll
 
 BASE_DIR = Path(__file__).resolve().parent
 STATIC_DIR = BASE_DIR / "static"
@@ -322,7 +323,7 @@ def parse_detail(path, labor, nonlabor, meta):
                 l_desc = _first_desc(r, l_desc_cols)
                 l_date = fdate(r.get("L_EXP_DATE"))
                 key = (proj, l_trx, (r.get("L_LAB_TRX") or "").strip(),
-                       (r.get("L_PER_NUM") or "").strip(),
+                       (r.get("L_PER_NUM") or "").strip() or 'name:' + payroll.normalize(r.get('L_PER_NAME')),
                        l_date or (r.get("L_EXP_DATE") or "").strip(),
                        (r.get("L_EXP_TYPE") or "").strip(),
                        _cents(l_amt), l_desc)
@@ -335,10 +336,18 @@ def parse_detail(path, labor, nonlabor, meta):
                         "type": (r.get("L_EXP_TYPE") or "").strip(),
                         "date": l_date,
                         "person": (r.get("L_PER_NAME") or "").strip(),
+                        "personId": (r.get("L_PER_NUM") or "").strip(),
+                        "personAliases": [(r.get("L_PER_NAME") or "").strip()],
+                        "source": (r.get("L_TRX_SRC") or "").strip(),
                         "desc": l_desc,
                         "vendor": "",
                         "amount": l_amt or 0.0,
+                        "amountExact": str(rpt3.amount(str(r.get('L_EXP_COST') or '0').replace(',', '').replace('$', '').strip(), 'L_EXP_COST')),
                     }
+                else:
+                    name = (r.get('L_PER_NAME') or '').strip()
+                    if name and name not in labor[key]['personAliases']:
+                        labor[key]['personAliases'].append(name)
 
             # non-labor side of the row
             nl_trx = (r.get("NL_TRX_NUM") or "").strip()
@@ -350,7 +359,7 @@ def parse_detail(path, labor, nonlabor, meta):
                 key = (proj, nl_trx,
                        nl_date or (r.get("NL_EXP_DATE") or "").strip(),
                        (r.get("NL_EXP_TYPE") or "").strip(),
-                       (r.get("NL_PER_NAME") or "").strip(),
+                       (r.get("NL_PER_NUM") or "").strip() or 'name:' + payroll.normalize(r.get('NL_PER_NAME')),
                        _cents(nl_amt), nl_desc, nl_vend)
                 if key not in nonlabor:
                     nonlabor[key] = {
@@ -361,6 +370,8 @@ def parse_detail(path, labor, nonlabor, meta):
                         "type": (r.get("NL_EXP_TYPE") or "").strip(),
                         "date": nl_date,
                         "person": (r.get("NL_PER_NAME") or "").strip(),
+                        "personId": (r.get("NL_PER_NUM") or "").strip(),
+                        "source": (r.get("NL_TRX_SRC") or "").strip(),
                         "desc": nl_desc,
                         "vendor": nl_vend,
                         "amount": nl_amt or 0.0,
@@ -380,14 +391,14 @@ def estimate_people(transactions, window_months):
     types = {}      # person -> set of salary expense types
 
     for t in transactions:
-        person = t["person"]
+        person = t.get('personKey', t['person'])
         if not person:
             continue
         projects.setdefault(person, set()).add(t["project"])
         if t["kind"] == "labor":
-            if "fringe" in t["type"].lower():
+            if payroll.kind(t) == 'fringe':
                 fringe[person] = fringe.get(person, 0.0) + t["amount"]
-            else:
+            elif payroll.kind(t) == 'salary':
                 types.setdefault(person, set()).add(t["type"])
                 m = month_of(t["date"])
                 if m:
@@ -409,6 +420,7 @@ def estimate_people(transactions, window_months):
         annual_fees = (fee_total * 12.0 / window_months) if (fee_total and window_months) else 0.0
         people.append({
             "name": person,
+            "personKey": person,
             "monthlySalary": round(monthly, 2),
             "fringeRate": round(fr_rate, 4) if fr_rate is not None else None,
             "annualFees": round(annual_fees, 2),
@@ -439,6 +451,10 @@ def current_support(proj_people):
         m = max(months)
         shares = {pid: v for pid, v in months[m].items() if abs(v) > 1}
         total = sum(shares.values())
+        if total <= 0 or any(v < 0 for v in shares.values()):
+            out[person] = {'month': m, 'shares': [],
+                           'review': 'Latest salary activity includes a net credit or transfer. Set a reviewed planning split.'}
+            continue
         if abs(total) < 1:
             continue
         out[person] = {
@@ -461,6 +477,7 @@ def project_personnel(people_months, faculty_people):
         recent = nonzero[-3:]
         out.append({
             "name": person,
+            "personKey": person,
             "monthly": round(sum(v for _, v in recent) / len(recent), 2),
             "lastPaid": nonzero[-1][0],
             "faculty": person in faculty_people,
@@ -811,7 +828,10 @@ def _build_payload_uncached(data_dir, root=None):
                     PROGRESS.begin_file(path.name, stat.st_size)
                 entry = _cached_detail(path, stat)
                 for key, t in entry["labor"].items():
-                    labor.setdefault(key, t)
+                    if key not in labor:
+                        labor[key] = dict(t, personAliases=list(t.get('personAliases', [])))
+                    else:
+                        labor[key]['personAliases'] = sorted(set(labor[key]['personAliases']) | set(t.get('personAliases', [])))
                 for key, t in entry["nonlabor"].items():
                     nonlabor.setdefault(key, t)
                 _merge_meta(meta, entry["meta"])
@@ -834,7 +854,7 @@ def _analyze(data_dir, root, today_iso, this_month, files_info, dash_files,
             by_proj.setdefault(r["project"], []).append(r)
         dash_by_project.update(by_proj)
 
-    transactions = list(labor.values()) + list(nonlabor.values())
+    transactions, identities = payroll.identify(list(labor.values()) + list(nonlabor.values()))
 
     # transaction aggregates per project, split four ways:
     #   fac       — faculty (PI summer) salary and its fringe
@@ -842,8 +862,8 @@ def _analyze(data_dir, root, today_iso, this_month, files_info, dash_files,
     #   fees      — student fees / tuition (person-linked, so projections
     #               can retire them with the person)
     #   other     — every remaining non-labor cost (travel, indirect, ...)
-    faculty_people = {t["person"] for t in transactions
-                      if t["kind"] == "labor" and t["person"]
+    faculty_people = {t["personKey"] for t in transactions
+                      if t["kind"] == "labor" and t["personKey"]
                       and "faculty" in t["type"].lower()}
     monthly = {}        # project -> {month: net}
     monthly_parts = {}  # project -> {month: {fac, personnel, other}}
@@ -859,18 +879,18 @@ def _analyze(data_dir, root, today_iso, this_month, files_info, dash_files,
             m, {"fac": 0.0, "personnel": 0.0, "fees": 0.0, "other": 0.0})
         if t["kind"] == "labor":
             ty = t["type"].lower()
-            is_fringe = "fringe" in ty
-            is_fac = "faculty" in ty or (is_fringe and t["person"] in faculty_people)
+            is_fringe = payroll.kind(t) == 'fringe'
+            is_fac = "faculty" in ty or (is_fringe and t["personKey"] in faculty_people)
             parts["fac" if is_fac else "personnel"] += t["amount"]
-            if not is_fringe and t["person"]:
-                bymp = proj_people.setdefault(t["project"], {}).setdefault(t["person"], {})
+            if payroll.kind(t) == 'salary' and t["personKey"]:
+                bymp = proj_people.setdefault(t["project"], {}).setdefault(t["personKey"], {})
                 bymp[m] = bymp.get(m, 0.0) + t["amount"]
         else:
             ty = t["type"].lower()
             if "fee" in ty or "tuition" in ty:
                 parts["fees"] += t["amount"]
-                if t["person"]:
-                    bymf = proj_fees.setdefault(t["project"], {}).setdefault(t["person"], {})
+                if t["personKey"]:
+                    bymf = proj_fees.setdefault(t["project"], {}).setdefault(t["personKey"], {})
                     bymf[m] = bymf.get(m, 0.0) + t["amount"]
             else:
                 parts["other"] += t["amount"]
@@ -1019,9 +1039,17 @@ def _analyze(data_dir, root, today_iso, this_month, files_info, dash_files,
             fees_by_person_proj.setdefault(name, {})[proj_id] = {
                 m: round(v, 2) for m, v in sorted(bym.items()) if abs(v) > 1}
     for person in people:
-        person["support"] = support.get(person["name"])
-        person["salaryByProject"] = by_person_proj.get(person["name"], {})
-        person["feesByProject"] = fees_by_person_proj.get(person["name"], {})
+        key = person['personKey']
+        person.update(identities[key])
+        person["support"] = support.get(key)
+        person["salaryByProject"] = by_person_proj.get(key, {})
+        person["feesByProject"] = fees_by_person_proj.get(key, {})
+
+    for project in projects:
+        for person in project['personnel']:
+            person.update(identities[person['personKey']])
+    reconciliation = payroll.reconcile(transactions, projects, dash_by_project, identities,
+                                       month_add(this_month, -12) + '-01')
 
     flags = compute_flags([p for p in projects if p["inDashboard"]], today_iso)
 
@@ -1046,6 +1074,7 @@ def _analyze(data_dir, root, today_iso, this_month, files_info, dash_files,
         "files": files_info,
         "projects": projects,
         "people": people,
+        "payrollReconciliation": reconciliation,
         "flags": flags,
         "coverage": coverage,
         "rpt3": rpt3.summary(summary_snapshot),
@@ -1443,7 +1472,7 @@ def charges_response(query, data_dir, root=None):
             continue
         charges.append({k: t[k] for k in
                         ("project", "date", "kind", "trx", "category", "type",
-                         "person", "desc", "vendor", "amount")})
+                         "person", "personId", "personKey", "identityStatus", "desc", "vendor", "amount")})
         total += t["amount"]
     # newest first; undated lines sink to the bottom
     charges.sort(key=lambda c: (c["date"] is not None, c["date"] or ""), reverse=True)

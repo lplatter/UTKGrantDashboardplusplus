@@ -12,9 +12,9 @@ const GrantEvidence = (() => {
       && (!p.detailWindow || p.detailWindow[1] < through));
     const gaps = projects.filter((p) => (p.detailGaps || [])
       .some(([start, end]) => start <= through && end >= from));
-    const unmatchedPayroll = projects.filter((p) => !(p.personnel || []).length
-      && Object.values(p.monthlyParts || {}).some((parts) =>
-        Math.abs(parts.personnel || 0) > 1 || Math.abs(parts.fac || 0) > 1));
+    const unmatchedPayroll = projects.filter((p) => p.unattributedRecentSalaryRows > 0
+      || (!(p.personnel || []).length && Object.values(p.monthlyParts || {}).some((parts) =>
+        Math.abs(parts.personnel || 0) > 1 || Math.abs(parts.fac || 0) > 1)));
     const ready = projects.length > 0 && !missing.length && !noHistory.length
       && !stale.length && !gaps.length && !unmatchedPayroll.length;
     const averages = projects.map((p) => p.burn?.linear);

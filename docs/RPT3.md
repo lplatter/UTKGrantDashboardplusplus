@@ -115,11 +115,13 @@ assumptions, not promises about future funding or employment.
 
 RPT007's `PROJ_NUMBER`, `L_PER_NUM`, `L_PER_NAME`, expenditure dates and
 transaction numbers support tracing posted salary charges to grants. The
-current importer uses the person number in transaction deduplication but
-groups people by name downstream. This can merge namesakes or split renamed
-people. Reliable person-level reporting still needs stable identifier-based
-grouping, explicit unmatched/ambiguous records, and reconciliation of credits,
-retroactive transfers and report coverage against a real payroll export.
+importer preserves employee IDs through people matching, grant histories,
+charts, support splits, and charge lookup. Shared names with different IDs
+stay separate, while one ID's name variants remain aliases. Missing-ID rows
+are not attached to an ID by name alone. Payroll reconciliation compares
+salary/fringe detail totals with the selected summary and exposes unidentified
+records, credits, monthly totals, and coverage. These checks do not replace
+verification against an independent payroll source.
 RPT3 summary rows cannot supply those identities or future commitments.
 
 Historical conversion entries can have neither an employee name nor an ID.
