@@ -13,10 +13,11 @@ import secrets
 import tempfile
 import threading
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from urllib.parse import quote, urlencode
+from zoneinfo import ZoneInfo
 
 import spn_reports
 
@@ -48,6 +49,18 @@ def summary_url(pi):
 
 
 def report_date(value, field):
+    if field == "RUN_DATE":
+        # Oracle's display export includes a 12-hour clock and an explicit
+        # Eastern abbreviation. %Z is host-dependent and can discard offsets.
+        stamp, _, zone = value.rpartition(" ")
+        offsets = {"EST": -5, "EDT": -4, "UTC": 0, "GMT": 0}
+        if zone in offsets:
+            for fmt in ("%Y-%m-%d %I:%M:%S %p", "%m/%d/%Y %I:%M:%S %p"):
+                try:
+                    parsed = datetime.strptime(stamp, fmt)
+                    return parsed.replace(tzinfo=timezone(timedelta(hours=offsets[zone]))).isoformat()
+                except ValueError:
+                    pass
     for fmt in ("%m/%d/%Y", "%Y-%m-%d", "%m/%d/%Y %H:%M:%S",
                 "%Y-%m-%dT%H:%M:%S", "%Y-%m-%d %H:%M:%S"):
         try:
@@ -55,6 +68,16 @@ def report_date(value, field):
         except ValueError:
             pass
     raise ValueError(f"Missing or invalid {field}; review the report dates.")
+
+
+def run_instant(value):
+    """Compare report timestamps as instants, including older local snapshots."""
+    parsed = datetime.fromisoformat(value)
+    if parsed.tzinfo is None:
+        # Legacy UTK report dates had no offset; interpret them in campus time,
+        # independently of the timezone of the machine running the dashboard.
+        parsed = parsed.replace(tzinfo=ZoneInfo("America/New_York"))
+    return parsed.astimezone(timezone.utc)
 
 
 def amount(value, field):
@@ -181,7 +204,7 @@ def install(data_dir, snapshot, source_mtime=None):
                     previous["selected"] = True
                     _write(data_dir, previous)
                 return dict(status="unchanged", **summary(previous))
-            if previous.get("runDate") and snapshot.get("runDate") and snapshot["runDate"] < previous["runDate"]:
+            if previous.get("runDate") and snapshot.get("runDate") and run_instant(snapshot["runDate"]) < run_instant(previous["runDate"]):
                 raise ValueError("This report is older than the saved snapshot.")
             if source_mtime and previous.get("sourceMtime") and source_mtime < previous["sourceMtime"]:
                 raise ValueError("This file is older than the saved snapshot.")

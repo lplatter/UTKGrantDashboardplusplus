@@ -110,6 +110,20 @@ class Parsing(unittest.TestCase):
             with self.subTest(key=key), self.assertRaises(ValueError):
                 rpt3.parse_text(report([row(**{key: value})]), PI)
 
+    def test_oracle_run_date_with_ampm_and_timezone(self):
+        for value, expected in [
+            ('2026-12-15 09:18:23 AM EST', '2026-12-15T09:18:23-05:00'),
+            ('2026-07-15 12:18:23 AM EDT', '2026-07-15T00:18:23-04:00'),
+            ('2026-07-15 12:18:23 PM EDT', '2026-07-15T12:18:23-04:00'),
+            ('12/15/2026 09:18:23 PM EST', '2026-12-15T21:18:23-05:00'),
+        ]:
+            with self.subTest(value=value):
+                self.assertEqual(rpt3.parse_text(report([row(RUN_DATE=value)]), PI)['runDate'], expected)
+        for value in ('2026-12-15 09:18:23 AM XYZ', '2026-12-15 13:18:23 PM EST',
+                      '2026-02-30 09:18:23 AM EST'):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                rpt3.parse_text(report([row(RUN_DATE=value)]), PI)
+
     def test_rejects_html_empty_wrong_schema_and_truncation(self):
         for text in ("", "<html>Login</html>", "a,b\n1,2", report().rsplit(",", 2)[0],
                      report().splitlines()[0] + '\n"unterminated'):
@@ -170,6 +184,15 @@ class Snapshots(unittest.TestCase):
                 self.install([row(EXP_COST="20")])
         self.assertEqual(before, (self.data / rpt3.SNAPSHOT).read_bytes())
         self.assertEqual(len(list(self.data.iterdir())), 1)
+
+    def test_stale_reports_compare_timezone_offsets_and_legacy_dates(self):
+        self.install([row(RUN_DATE='2026-11-01 01:15:00 AM EST')])
+        before = (self.data / rpt3.SNAPSHOT).read_bytes()
+        with self.assertRaisesRegex(ValueError, 'older'):
+            self.install([row(RUN_DATE='2026-11-01 01:45:00 AM EDT', EXP_COST='20')])
+        self.assertEqual(before, (self.data / rpt3.SNAPSHOT).read_bytes())
+        self.assertEqual(rpt3.run_instant('2026-12-15T09:18:23'),
+                         rpt3.run_instant('2026-12-15T09:18:23-05:00'))
 
     def test_stale_missing_category_and_other_owner_preserve_snapshot(self):
         self.install([row(), row(CAT="Indirect Costs")], source_mtime=100)
