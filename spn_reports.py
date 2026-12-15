@@ -113,24 +113,30 @@ def find_header(path):
     try:
         encoding = export_encoding(path)
         with open(path, encoding=encoding, newline="", errors="replace") as f:
-            for i in range(HEADER_SCAN_LINES):
-                line = f.readline()
-                if not line:
-                    return None
-                if any(m in line for m in HEADER_MARKERS):
-                    return {"encoding": encoding, "line": i, "header": line,
-                            "delimiter": _delimiter(line)}
+            return find_header_stream(f, encoding)
     except (OSError, ValueError):
         return None
     return None
 
 
-def header_reader(f, info):
+def find_header_stream(f, encoding="utf-8-sig"):
+    """Shared header discovery for files and a locally uploaded CSV."""
+    for i in range(HEADER_SCAN_LINES):
+        line = f.readline()
+        if not line:
+            return None
+        if any(m in line for m in HEADER_MARKERS):
+            return {"encoding": encoding, "line": i, "header": line,
+                    "delimiter": _delimiter(line)}
+    return None
+
+
+def header_reader(f, info, strict=False):
     """A DictReader on an open export, skipping title rows and tidying
     header names (a trailing space in a column name is not a new column)."""
     for _ in range(info["line"]):
         f.readline()
-    reader = csv.DictReader(f, delimiter=info["delimiter"])
+    reader = csv.DictReader(f, delimiter=info["delimiter"], strict=strict)
     reader.fieldnames = [(h or "").strip() for h in (reader.fieldnames or [])]
     return reader
 

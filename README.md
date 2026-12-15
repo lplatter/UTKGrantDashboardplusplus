@@ -1,4 +1,22 @@
-# UTKGrantDashboard
+# UTKGrantDashboard++
+
+Local improvements to [Tova Holmes's UTKGrantDashboard](https://github.com/trholmes/UTKGrantDashboard),
+maintained in [this fork](https://github.com/lplatter/UTKGrantDashboardplusplus).
+
+**New: Oracle RPT3 summary import and refresh.** Under **Get fresh data**, enter
+the exact project PI and choose **Download summary CSV**. The browser uses your
+existing Oracle sign-in; the local app waits for a newly completed CSV, filters
+by `PROJ_PI`, validates it, and atomically replaces the current summary.
+**Choose summary CSV** also works when Downloads access is unavailable. An
+already-cleaned file requires the manual ownership checkbox, since it has no
+PI field to verify. FDI remains a selectable fallback and the existing RPT007
+detail workflow is preserved.
+
+RPT3 does not supply project status. Its projects remain visible, with status
+**Unknown**; they enter active projections only after your explicit confirmation.
+Budget less spending is not a claim that expired balances are available.
+See [RPT3 behavior and validation limits](docs/RPT3.md) before relying on the
+new import for planning. The original workflow is documented below.
 
 A **local-only** budget dashboard for UTK PIs: every award's budget vs.
 spent vs. remaining, burn rates and runway, automatic overspend flags, a

@@ -47,6 +47,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 import spn_reports
+import rpt3
 
 BASE_DIR = Path(__file__).resolve().parent
 STATIC_DIR = BASE_DIR / "static"
@@ -142,12 +143,18 @@ def month_add(m, n):
 # ---------------------------------------------------------------------------
 
 def classify_csv(path):
-    """Return 'pi_dashboard', 'detail', or None based on the header row."""
+    """Recognize FDI, RPT3, or detail without interpreting report rows."""
+    if Path(path).name.upper().startswith("RPT_GMS_003"):
+        return "rpt3"  # includes partial downloads/login responses: never copy through legacy import
     info = spn_reports.find_header(path)
     return _kind_of_header(info["header"], Path(path).name) if info else None
 
 
 def _kind_of_header(header, filename):
+    columns = next(csv.reader([header], delimiter=spn_reports._delimiter(header)))
+    columns = {c.strip() for c in columns}
+    if "PROJ_NUMBER" in columns and ("CAT" in columns or {"BUD_COST", "EXP_COST"} <= columns):
+        return "rpt3"
     if "P_PROJECT" in header and "L_EXP_COST" in header:
         return "detail"
     if "Project Number" in header and "Expenditure Category" in header:
@@ -155,7 +162,7 @@ def _kind_of_header(header, filename):
     # Expenditure detail exports keep the RPT filename prefix even when the
     # report number/name changes; accept any RPT* csv that looks the part.
     if filename.upper().startswith("RPT") and any(
-            marker in header for marker in ("PROJ_NUMBER", "L_EXP", "NL_EXP")):
+            marker in header for marker in ("L_EXP", "NL_EXP")):
         return "detail"
     return None
 
@@ -684,9 +691,13 @@ KEEP_DIRS = 3         # parsed data kept in memory for this many folders
 
 
 def _cache_key(data_dir):
+    paths = data_files(data_dir)
+    snapshot = Path(data_dir) / rpt3.SNAPSHOT
+    if snapshot.exists():
+        paths.append(snapshot)
     return tuple(sorted(
-        (str(p), p.stat().st_mtime, p.stat().st_size)
-        for p in data_files(data_dir)
+        (str(p), p.stat().st_mtime_ns, p.stat().st_size)
+        for p in paths
     )) + (date.today().isoformat(),)
 
 
@@ -768,6 +779,10 @@ def _build_payload_uncached(data_dir, root=None):
 
     files_info = []
     dash_files = []           # (mtime, rows)
+    summary_snapshot = rpt3.load(data_dir)
+    use_rpt3 = summary_snapshot and summary_snapshot.get("selected")
+    if use_rpt3:
+        dash_files.append((0, rpt3.dashboard_rows(summary_snapshot)))
     labor, nonlabor, meta = {}, {}, {}
 
     files = [(p, p.stat(), classify_csv(p) if p.suffix.lower() == ".csv" else None)
@@ -784,9 +799,10 @@ def _build_payload_uncached(data_dir, root=None):
                 "type": kind or "unrecognized",
                 "modified": datetime.fromtimestamp(stat.st_mtime).strftime("%Y-%m-%d %H:%M"),
                 # a file that is there but not read: say why, in the page
-                "reason": None if kind else why_unrecognized(path),
+                "reason": ("Use Choose summary CSV under Get fresh data to validate and filter RPT3."
+                           if kind == "rpt3" else None if kind else why_unrecognized(path)),
             })
-            if kind == "pi_dashboard":
+            if kind == "pi_dashboard" and not use_rpt3:
                 dash_files.append((stat.st_mtime, parse_pi_dashboard(path)))
             elif kind == "detail":
                 if any(name == path.name for name, _ in plan):
@@ -799,13 +815,13 @@ def _build_payload_uncached(data_dir, root=None):
                 _merge_meta(meta, entry["meta"])
         PROGRESS.stage("analyzing")
         return _analyze(data_dir, root, today_iso, this_month, files_info, dash_files,
-                        labor, nonlabor, meta)
+                        labor, nonlabor, meta, summary_snapshot)
     finally:
         PROGRESS.finish()
 
 
 def _analyze(data_dir, root, today_iso, this_month, files_info, dash_files,
-             labor, nonlabor, meta):
+             labor, nonlabor, meta, summary_snapshot=None):
     """The number-crunching half of a build, on already-parsed exports."""
 
     # newest PI-dashboard file wins per project
@@ -879,16 +895,12 @@ def _analyze(data_dir, root, today_iso, this_month, files_info, dash_files,
         name = (rows[0]["name"] if rows else dmeta.get("name")) or pid
         cats = [{
             "category": r["category"],
-            "budget": round(r["budget"], 2),
-            "spent": round(r["spent"], 2),
-            "committed": round(r["committed"], 2),
-            "remaining": round(r["remaining"], 2),
+            **{k: float(round(r[k], 2)) for k in ("budget", "spent", "committed", "remaining")},
+            **{k: r[k] for k in ("fundingSource", "categoryOrder") if k in r},
         } for r in rows]
         totals = {
-            "budget": round(sum(c["budget"] for c in cats), 2),
-            "spent": round(sum(c["spent"] for c in cats), 2),
-            "committed": round(sum(c["committed"] for c in cats), 2),
-            "remaining": round(sum(c["remaining"] for c in cats), 2),
+            k: float(round(sum(r[k] for r in rows), 2))
+            for k in ("budget", "spent", "committed", "remaining")
         }
 
         start = (rows[0]["start"] if rows else dmeta.get("start"))
@@ -897,8 +909,11 @@ def _analyze(data_dir, root, today_iso, this_month, files_info, dash_files,
 
         # F&A rate: prefer the detail report's column; otherwise infer the
         # effective rate from the budget (indirect budget / direct budget)
-        fa_rate = dmeta.get("faRate")
-        fa_source = "report" if fa_rate is not None else None
+        fa_rate = rows[0].get("sponsorFaRate") if rows else None
+        fa_source = "rpt3 sponsor" if fa_rate is not None else None
+        if fa_rate is None:
+            fa_rate = dmeta.get("faRate")
+            fa_source = "report" if fa_rate is not None else None
         if fa_rate is None and cats:
             indirect_budget = sum(c["budget"] for c in cats if "indirect" in c["category"].lower())
             direct_budget = sum(c["budget"] for c in cats if "indirect" not in c["category"].lower())
@@ -952,6 +967,8 @@ def _analyze(data_dir, root, today_iso, this_month, files_info, dash_files,
             "end": end,
             "faRate": fa_rate,
             "faSource": fa_source,
+            "auditFaRate": rows[0].get("auditFaRate") if rows else None,
+            "summarySource": rows[0].get("source", "fdi") if rows else None,
             "categories": cats,
             "totals": totals,
             "monthly": {m: round(v, 2) for m, v in sorted(bym.items())},
@@ -1029,6 +1046,7 @@ def _analyze(data_dir, root, today_iso, this_month, files_info, dash_files,
         "people": people,
         "flags": flags,
         "coverage": coverage,
+        "rpt3": rpt3.summary(summary_snapshot),
         # what the "Get fresh data" section needs to offer download links
         "reportSource": {
             "host": source["host"],
@@ -1082,6 +1100,9 @@ def create_profile(root, name):
 
 def _folder_summary(d):
     files = [p for p in Path(d).glob("*.csv") if classify_csv(p)]
+    snapshot = Path(d) / rpt3.SNAPSHOT
+    if snapshot.is_file():
+        files.append(snapshot)
     newest = max((p.stat().st_mtime for p in files), default=None)
     return {
         "files": len(files),
@@ -1134,6 +1155,9 @@ def sniff_csv(path, kind=None):
     """PI names and project numbers named in an export (the first rows of a
     detail export are plenty — its cartesian product repeats them)."""
     path = Path(path)
+    kind = kind or classify_csv(path)
+    if kind == "rpt3":
+        return {"pis": set(), "projects": set()}  # raw rows require PI filtering first
     try:
         stat = path.stat()
     except OSError:
@@ -1170,12 +1194,25 @@ def folder_identity(d):
     """PI names and projects in a data folder's PI-dashboard exports (small
     files; the detail exports are not read for this)."""
     pis, projects = set(), set()
+    snapshot = rpt3.load(d)
+    if snapshot:
+        pis.add(snapshot["pi"])
+        projects.update(r["PROJ_NUMBER"] for r in snapshot["rows"])
     for p in Path(d).glob("*.csv"):
         if classify_csv(p) == "pi_dashboard":
             found = sniff_csv(p, "pi_dashboard")
             pis |= found["pis"]
             projects |= found["projects"]
     return {"pis": pis, "projects": projects}
+
+
+def summary_principal(data_dir, value):
+    """Bind a first RPT3 import to any PI already identified by this folder."""
+    pi = rpt3.principal(value)
+    known = {rpt3.normalize(p) for p in folder_identity(data_dir)["pis"]}
+    if known and rpt3.normalize(pi) not in known:
+        raise ValueError("The project PI does not match this folder's existing exports. Select or create the correct PI folder.")
+    return pi
 
 
 def match_owner(found, identities):
@@ -1247,7 +1284,7 @@ def scan_inbox(inbox_dir, data_dir, root=None):
     now = datetime.now().timestamp()
     for path, stat in sorted(stats, key=lambda ps: ps[1].st_mtime, reverse=True):
         kind = classify_csv(path)
-        if kind is None:
+        if kind is None or kind == "rpt3":
             continue
         existing = Path(data_dir) / path.name
 
@@ -1331,6 +1368,8 @@ def import_from_inbox(names, inbox_dir, data_dir):
     for raw in list(names)[:MAX_INBOX_FILES]:
         name = Path(str(raw)).name
         src = inbox / name
+        if src.is_file() and classify_csv(src) == "rpt3":
+            raise ValueError("RPT3 requires a confirmed PI. Use Choose summary CSV or Download summary.")
         if src.parent.resolve() != inbox or not src.is_file() \
                 or src.suffix.lower() != ".csv" or classify_csv(src) is None:
             skipped.append(name)
@@ -1541,7 +1580,8 @@ def make_handler(root_dir, inbox_dir=None):
             parts = urlparse(self.path)
             path = parts.path
             query = parse_qs(parts.query, keep_blank_values=True)
-            if path not in ("/api/config", "/api/import", "/api/profiles"):
+            if path not in ("/api/config", "/api/import", "/api/profiles",
+                            "/api/summary-import", "/api/summary-refresh", "/api/summary-source"):
                 self._send(404, json.dumps({"error": "not found"}))
                 return
             try:
@@ -1555,6 +1595,29 @@ def make_handler(root_dir, inbox_dir=None):
                     self._send(200, json.dumps({"ok": True, "name": created}))
                     return
                 data_dir = self._data_dir(query)
+                if path == "/api/summary-import":
+                    pi = summary_principal(data_dir, body.get("principal"))
+                    snapshot = rpt3.parse_text(body.get("csv"), pi,
+                                               allow_cleaned=body.get("confirmCleaned") is True)
+                    result = rpt3.install(data_dir, snapshot, body.get("modified"))
+                    self._send(200, json.dumps(result))
+                    return
+                if path == "/api/summary-refresh":
+                    if body.get("action") == "start":
+                        pi = summary_principal(data_dir, body.get("principal"))
+                        result = rpt3.start_refresh(data_dir, inbox_dir, pi)
+                    elif body.get("action") == "poll":
+                        result = rpt3.poll_refresh(data_dir, inbox_dir, body.get("ticket"))
+                    else:
+                        raise ValueError("Unknown summary refresh action.")
+                    self._send(200, json.dumps(result))
+                    return
+                if path == "/api/summary-source":
+                    if body.get("source") not in ("rpt3", "fdi"):
+                        raise ValueError("Choose RPT3 or FDI.")
+                    result = rpt3.select(data_dir, body["source"] == "rpt3")
+                    self._send(200, json.dumps(result))
+                    return
                 if path == "/api/config":
                     save_config(data_dir, body)
                     self._send(200, json.dumps({"ok": True}))

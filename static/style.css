@@ -325,7 +325,7 @@ table.charges-lines td.desc-cell { max-width: 34ch; overflow: hidden; text-overf
   background: color-mix(in srgb, var(--series-1) 8%, var(--surface));
 }
 .btn.primary:hover { background: color-mix(in srgb, var(--series-1) 16%, var(--surface)); }
-.btn.primary:not([href]) { opacity: 0.5; pointer-events: none; }
+a.btn.primary:not([href]) { opacity: 0.5; pointer-events: none; }
 a.btn { text-decoration: none; display: inline-block; }
 .dl-status { margin: 0; }
 .dl-extra { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }

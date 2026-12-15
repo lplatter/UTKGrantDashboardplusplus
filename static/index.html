@@ -3,13 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Grant Dashboard</title>
+<title>Grant Dashboard++</title>
 <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
 <header class="topbar">
   <div>
-    <h1>Grant Dashboard <span id="pi-name" class="pi-name" hidden></span></h1>
+    <h1>Grant Dashboard++ <span id="pi-name" class="pi-name" hidden></span></h1>
     <div class="subtitle" id="data-status">Loading…</div>
   </div>
   <div class="topbar-actions">
@@ -78,10 +78,9 @@
   <section id="getdata-section" class="collapsible" data-key="getdata">
     <h2><span class="chev">▾</span> Get fresh data</h2>
     <div class="sec-body">
-      <p class="hint">Two exports feed this dashboard. The transaction detail
-        report can be downloaded in one click — the link below asks the
-        reporting system for your projects and date range and hands you the
-        CSV. Log into the reporting system first, in any tab.</p>
+      <p class="hint">Download an Oracle RPT3 summary, then transaction details.
+        The FDI Project Summary remains available as a fallback.
+        Log into the reporting system first, in any tab.</p>
       <div id="getdata"></div>
     </div>
   </section>
@@ -92,15 +91,16 @@
     to the reporting system. Data is read from the <code>data/</code> folder; scenarios save to
     <code>data/config.json</code> (or that PI's folder inside <code>data/</code>).
     <div class="foot-links">
-      <a href="https://github.com/trholmes/UTKGrantDashboard" target="_blank" rel="noopener">Source on GitHub</a>
+      <a href="https://github.com/lplatter/UTKGrantDashboardplusplus" target="_blank" rel="noopener">Fork on GitHub</a>
       ·
-      <a href="https://github.com/trholmes/UTKGrantDashboard/issues" target="_blank" rel="noopener">Report a bug or suggest a feature</a>
+      <a href="https://github.com/trholmes/UTKGrantDashboard" target="_blank" rel="noopener">Upstream project</a>
       — like the download links above, these go nowhere until you click them.
     </div>
   </footer>
 </main>
 
 <div id="tooltip" class="tooltip" hidden></div>
+<script src="/static/summary.js"></script>
 <script src="/static/app.js"></script>
 </body>
 </html>

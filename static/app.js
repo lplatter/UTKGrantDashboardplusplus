@@ -321,7 +321,7 @@ function setupSections() {
   // tucked away once there is data to look at (the header button re-opens
   // it). Only a click on its header is remembered, so the default can
   // change as exports arrive.
-  const hasData = DATA.files.some((f) => f.type !== 'unrecognized');
+  const hasData = DATA.projects.some((p) => p.inDashboard);
   document.querySelectorAll('section.collapsible').forEach((sec) => {
     const key = sec.dataset.key;
     const state = collapsed[key] !== undefined ? collapsed[key] : (key === 'getdata' && hasData);
@@ -342,9 +342,13 @@ function renderAll() {
 }
 
 function renderStatus() {
-  const recognized = DATA.files.filter((f) => f.type !== 'unrecognized');
-  const skipped = DATA.files.filter((f) => f.type === 'unrecognized' && f.reason);
-  const parts = recognized.length
+  const recognized = DATA.files.filter((f) => !['unrecognized', 'rpt3'].includes(f.type)
+    && (!DATA.rpt3?.selected || f.type !== 'pi_dashboard'));
+  const skipped = DATA.files.filter((f) => f.reason);
+  const parts = DATA.rpt3?.selected
+    ? `RPT3 summary · ${DATA.rpt3.projectCount} projects · ${DATA.rpt3.rowCount} categories`
+      + (recognized.length ? ` · ${recognized.length} detail exports` : '')
+    : recognized.length
     ? `${recognized.length} file${recognized.length === 1 ? '' : 's'} · ` +
       recognized.map((f) => f.name).join(', ')
     : `No exports read from ${folderLabel()} yet`;
@@ -365,7 +369,7 @@ function renderStatus() {
   const prof = DATA.profile;
   if (skipped.length) {
     panel.append(el('div', { class: 'notice-head' },
-      `In ${folderLabel()} but not recognized as an export:`));
+      `In ${folderLabel()} but not imported:`));
     for (const f of skipped) {
       panel.append(el('div', { class: 'notice-row' },
         el('b', {}, f.name), ' — ' + f.reason));
@@ -390,7 +394,7 @@ function renderProfiles() {
   const sel = $('#pi-select');
   const chip = $('#pi-name');
   const show = prof.profiles.length > 0 || !!prof.current;
-  document.title = (prof.current ? prof.current + ' · ' : '') + 'Grant Dashboard';
+  document.title = (prof.current ? prof.current + ' · ' : '') + 'Grant Dashboard++';
   chip.hidden = !prof.current;
   chip.textContent = prof.current;
   wrap.hidden = !show;
@@ -487,6 +491,16 @@ function grantFilter() {
 function renderSummary() {
   const box = $('#summary');
   box.replaceChildren();
+  if (DATA.rpt3?.selected) {
+    const projects = DATA.projects.filter((p) => p.inDashboard);
+    box.append(el('div', { class: 'notice' },
+      el('b', {}, `RPT3 summary · ${projects.length} projects`),
+      el('p', {}, 'Budget ', money(projects.reduce((s, p) => s + p.totals.budget, 0)),
+        ' · Spending ', money(projects.reduce((s, p) => s + p.totals.spent, 0)),
+        ' · Budget less spending ', money(projects.reduce((s, p) => s + p.totals.remaining, 0))),
+      'RPT3 does not report project status. These balances include projects past their end date '
+      + 'and are not confirmed available funds. Review each project before including it in active projections.'));
+  }
   const curMonth = DATA.today.slice(0, 7);
   const filter = grantFilter();
   const missingNote = missingAwardsNote(filter);
@@ -926,7 +940,9 @@ function missingAwardsNote(filter) {
         + 'there are no balances to project. Re-export the PI Dashboard with '
         + 'this project included.');
     } else {
-      const why = p.status.toLowerCase() !== 'active'
+      const why = p.status === 'Unknown'
+        ? `RPT3 does not report project status${p.end ? `; reported end ${p.end}` : ''}`
+        : p.status.toLowerCase() !== 'active'
         ? `the export marks it “${p.status}”${p.end ? ` (ended ${p.end})` : ''}`
         : (p.end && p.end.slice(0, 7) < curMonth)
           ? `its end date (${p.end}) has passed`
@@ -971,7 +987,7 @@ function renderPortfolio() {
   const showClosed = $('#show-closed').checked;
   const hidden = new Set((CFG.ui && CFG.ui.excluded) || []);
   const projects = DATA.projects.filter(
-    (p) => p.inDashboard && !hidden.has(p.id) && (showClosed || isActive(p)));
+    (p) => p.inDashboard && !hidden.has(p.id) && (showClosed || isActive(p) || p.status === 'Unknown'));
 
   // shared axes for all sparklines: same month range and same $ scale,
   // so the little plots are comparable across awards
@@ -1014,6 +1030,12 @@ function renderPortfolio() {
     card.append(el('div', { class: 'proj-id' },
       `${p.id} · ${p.start ?? '?'} → ${p.end ?? '?'}`,
       p.faRate != null ? ` · F&A ${fmtPct(p.faRate)}${p.faSource === 'inferred' ? ' (est.)' : ''}` : ''));
+    if (p.status === 'Unknown') {
+      card.append(el('p', { class: 'hint' },
+        'Project status not supplied by RPT3. '
+        + (p.end && p.end < DATA.today ? 'The reported end date has passed. ' : '')
+        + 'The balance is budget less spending; availability is unverified.'));
+    }
 
     if (tf !== null) {
       const daysLeft = Math.max(0, Math.round((Date.parse(p.end) - Date.parse(DATA.today)) / 86400000));
@@ -1215,10 +1237,12 @@ function renderPortfolio() {
           type: 'checkbox', checked: forced || null,
           onchange: (e) => setForceActive(p, e.target.checked),
         }),
-        ' Treat as active — the export '
-        + (p.status.toLowerCase() !== 'active'
-          ? `marks this “${p.status}”` : `says it ended ${p.end}`)
-        + ', but a late renewal looks exactly like this.'));
+        p.status === 'Unknown'
+          ? ' I have verified this project is active — include it in projections'
+          : ' Treat as active — the export '
+            + (p.status.toLowerCase() !== 'active'
+              ? `marks this “${p.status}”` : `says it ended ${p.end}`)
+            + ', but a late renewal looks exactly like this.'));
     }
 
     // manually entered future funding (persists in config.json; feeds the
@@ -1992,7 +2016,7 @@ function fetchState() {
   const st = ui.fetch;
   if (!Array.isArray(st.excluded)) {
     // closed awards start out unchecked; their history is already in hand
-    st.excluded = DATA.projects.filter((p) => !isActive(p)).map((p) => p.id);
+    st.excluded = DATA.projects.filter((p) => !isActive(p) && p.status !== 'Unknown').map((p) => p.id);
   }
   if (typeof st.extra !== 'string') st.extra = '';
   if (typeof st.autoImport !== 'boolean') st.autoImport = true;
@@ -2087,11 +2111,12 @@ function renderGetData() {
   const box = $('#getdata');
   const st = fetchState();
   box.replaceChildren();
+  box.append(summaryControls());
 
   // step 1 — the budget export, which has to be driven by hand
   const dash = el('div', { class: 'getdata-step' },
     el('div', { class: 'step-head' }, el('span', { class: 'step-num' }, '1'),
-      'PI Dashboard export — budgets and balances'),
+      'FDI fallback — budgets and balances'),
     el('div', { class: 'hint' },
       `Project Summary tab (not Award Summary) → ${PI ? 'the PI\'s name (' + PI + ')' : 'your name'} in `
       + 'Project PI / Manager → export the table as CSV (Export → Data → CSV). This one '
@@ -2126,7 +2151,7 @@ function renderGetData() {
       }),
       p.id,
       el('span', { class: 'chip-name' }, p.shortName || ''),
-      isActive(p) ? null : el('span', { class: 'chip-closed' }, 'closed')));
+      isActive(p) ? null : el('span', { class: 'chip-closed' }, p.status === 'Unknown' ? 'status unknown' : 'closed')));
   }
 
   const known = DATA.projects.length;
@@ -2408,7 +2433,7 @@ async function refreshInbox() {
     INBOX = null;
   }
   const fresh = (INBOX && INBOX.files || [])
-    .filter((f) => isNewFile(f) && isReady(f) && !belongsElsewhere(f));
+    .filter((f) => f.type === watchingKind && isNewFile(f) && isReady(f) && !belongsElsewhere(f));
   if (fresh.length && fetchState().autoImport) {
     await importFiles(fresh.map((f) => f.name));
     return;
