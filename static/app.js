@@ -589,12 +589,12 @@ function renderSummary() {
       el('h3', {}, `All grants · ${projects.length}`),
       el('p', {}, 'Budget ', money(projects.reduce((sum, p) => sum + p.totals.budget, 0)),
         ' · Spending ', money(projects.reduce((sum, p) => sum + p.totals.spent, 0)),
-        ' · Budget less spending ', money(projects.reduce((sum, p) => sum + p.totals.remaining, 0))),
+        ' · Remaining ', money(projects.reduce((sum, p) => sum + p.totals.remaining, 0))),
       DATA.rpt3?.selected ? el('p', { class: 'hint' },
         'RPT3 balances include past-end projects and are not confirmed available funds. '
         + 'Project status must be verified before including a grant in a scenario.') : null));
     const table = el('table', { class: 'cats' }, el('tr', {},
-      ...['Grant', 'Budget', 'Spent', 'Budget less spending', 'Reported end date'].map((label) => el('th', {}, label))));
+      ...['Grant', 'Budget', 'Spent', 'Remaining', 'Reported end date'].map((label) => el('th', {}, label))));
     for (const p of projects) table.append(el('tr', {},
       el('td', {}, p.shortName), el('td', {}, money(p.totals.budget)),
       el('td', {}, money(p.totals.spent)), el('td', {}, money(p.totals.remaining)), el('td', {}, p.end || 'Unknown')));
