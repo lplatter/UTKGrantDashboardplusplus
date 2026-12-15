@@ -477,9 +477,19 @@ function renderFlags() {
     else if (unavailable) add('warning', report.name + ': reconciliation incomplete',
       'A summary category or transaction detail is missing.', 'reconciliation');
     const unresolved = (report.people || []).filter(p => p.identityStatus !== 'employee_id');
-    if (unresolved.length) add('warning', report.name + ': payroll without verified employee IDs',
-      unresolved.reduce((n, p) => n + (p.salaryRows || 0) + (p.fringeRows || 0), 0)
-        + ' records remain unattributed. Matching totals do not resolve identity; conversion charges need historical payroll evidence.', 'reconciliation');
+    if (unresolved.length) {
+      const project = DATA.projects.find(p => p.id === report.project);
+      const recentFrom = monthAdd(DATA.today.slice(0, 7), -12) + '-01';
+      const historical = !project?.unattributedRecentSalaryRows
+        && unresolved.every(p => p.lastDate && p.lastDate < recentFrom);
+      const totalsMatch = ['salary', 'fringe'].every(k => report.comparisons[k]?.status === 'match');
+      add('warning', report.name + (historical ? ': historical employee-attribution gaps' : ': employee-attribution gaps'),
+        unresolved.reduce((n, p) => n + (p.salaryRows || 0) + (p.fringeRows || 0), 0)
+          + ' records lack verified employee IDs. These charges already count toward grant spending. '
+          + (totalsMatch ? 'Salary and fringe totals match. ' : '')
+          + (historical ? 'Historical payroll evidence is needed to identify the recipients.'
+            : 'Payroll evidence is needed to identify the recipients; matching amounts alone cannot resolve this.'), 'reconciliation');
+    }
   }
   const selection = grantFilter();
   if (selection.selected.length) {
@@ -510,7 +520,7 @@ function renderFlags() {
     el('span', { class: 'sev sev-' + f.severity }, severityLabel(f.severity)),
     el('div', {}, el('b', {}, f.title), el('p', { class: 'hint' }, f.detail)),
     el('button', { class: 'btn', onclick: () => DashboardTabs.open(f.view, true) },
-      ({ imports: 'Review data', grants: 'Review grant', people: 'Review person', forecast: 'Review forecast', reconciliation: 'Reconcile' })[f.view])));
+      ({ imports: 'Review data', grants: 'Review grant', people: 'Review person', forecast: 'Review forecast', reconciliation: 'View details' })[f.view])));
   if (items.length > shown.length) box.append(el('p', { class: 'hint' },
     (items.length - shown.length) + ' note-level items hidden.'));
 }
