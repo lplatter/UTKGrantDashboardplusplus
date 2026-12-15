@@ -90,16 +90,21 @@ class ReportUrl(unittest.TestCase):
 
     def test_carries_the_parameters_that_make_it_stream_a_csv(self):
         query = dict(query_of(self.url))
-        # _xt (the layout name) is what makes BI Publisher render the document
-        # instead of opening the interactive viewer and waiting for Apply
+        # Layout/format select the document; _xpt=1 requests export mode.
         self.assertEqual(query["_xt"], "RPT07")
         self.assertEqual(query["_xf"], "csv")
-        self.assertEqual(query["_xpt"], "0")
+        self.assertEqual(query["_xpt"], "1")
         self.assertEqual(query["_xautorun"], "true")
 
     def test_repeats_the_project_parameter_to_or_the_projects(self):
         projects = [v for k, v in query_of(self.url) if k == "P_PROJECT"]
         self.assertEqual(projects, ["SPN900001", "SPN900002"])
+
+    def test_viewer_fallback_changes_only_presentation_mode(self):
+        viewer = sr.report_url(["SPN900001", "SPN900002"], "2024-01-01", "2026-07-31", viewer=True)
+        self.assertEqual(dict(query_of(viewer))["_xpt"], "0")
+        self.assertEqual([(k,v) for k,v in query_of(viewer) if k != "_xpt"],
+                         [(k,v) for k,v in query_of(self.url) if k != "_xpt"])
 
     def test_dates_are_in_the_report_format(self):
         query = dict(query_of(self.url))
@@ -149,6 +154,15 @@ class ReportUrl(unittest.TestCase):
 
 
 class ReportLinks(unittest.TestCase):
+    def test_combined_and_individual_links_offer_download_and_viewer(self):
+        for combined in (True, False):
+            links = sr.report_links(["SPN900001", "SPN900002"], "2024-01-01", combined=combined)
+            for link in links:
+                self.assertEqual(dict(query_of(link["url"]))["_xpt"], "1")
+                self.assertEqual(dict(query_of(link["viewerUrl"]))["_xpt"], "0")
+                self.assertEqual([(k,v) for k,v in query_of(link["url"]) if k != "_xpt"],
+                                 [(k,v) for k,v in query_of(link["viewerUrl"]) if k != "_xpt"])
+
     def test_combined_is_one_link_for_every_project(self):
         links = sr.report_links(["SPN900001", "SPN900002"], "2024-01-01")
         self.assertEqual(len(links), 1)
@@ -181,6 +195,8 @@ class Bookmarklet(unittest.TestCase):
         self.assertNotIn("fetch(", js)
         self.assertIn("a.href=", js)
         self.assertIn("a.download=", js)
+        self.assertIn("_xpt=1", js)
+        self.assertNotIn("_xpt=0", js)
 
     def test_open_ended_window_computes_today_at_click_time(self):
         js = sr.make_bookmarklet(["SPN900001"], "2024-01-01")

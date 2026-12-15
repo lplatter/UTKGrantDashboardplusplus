@@ -41,10 +41,8 @@ from urllib.parse import quote
 # where the report lives (all of it overridable — see load_source)
 # ---------------------------------------------------------------------------
 
-# Every value below was confirmed against the live system. The one to check
-# first if a link stops downloading is "template" (`_xt`): it is the label on
-# the report's output tab, and without it BI Publisher opens the interactive
-# viewer instead of streaming a file.
+# The layout name (`_xt`) must match the report's output tab. Export versus
+# viewer mode is controlled separately by `_xpt` in report_url().
 DEFAULT_SOURCE = {
     "host": "https://fa-ewlq-saasfaprod1.fa.ocs.oraclecloud.com",
     "reportPath": ("/Custom/Projects/Sponsored Projects/"
@@ -349,7 +347,8 @@ def scan_detail_windows(data_dir):
 # the URL
 # ---------------------------------------------------------------------------
 
-def report_url(projects, from_date, to_date=None, source=None, _open_to_date=False):
+def report_url(projects, from_date, to_date=None, source=None, _open_to_date=False,
+               viewer=False):
     """The BI Publisher URL that streams the detail report as CSV.
 
     projects  : project codes (list, or a string to be parsed)
@@ -357,6 +356,7 @@ def report_url(projects, from_date, to_date=None, source=None, _open_to_date=Fal
     to_date   : end of the window; None means today
     _open_to_date : internal — leave the to-date value off the end of the URL
                     so a bookmarklet can append today's date at click time.
+    viewer : explicitly open the interactive report viewer for manual export.
 
     Repeating the project parameter ORs the values, so one URL yields one CSV
     covering every project.
@@ -373,11 +373,11 @@ def report_url(projects, from_date, to_date=None, source=None, _open_to_date=Fal
     # Spaces in the catalog path become '+'; the slashes stay as they are.
     path = "/xmlpserver" + src["reportPath"].replace(" ", "+")
     query = [
-        # _xt is what makes BIP render the document instead of the viewer;
-        # _xf/_xpt/_xautorun ask for a CSV, document-only, run immediately.
+        # Oracle: _xpt=0 opens the report viewer; _xpt=1 exports the document.
+        # https://docs.oracle.com/en/cloud/saas/otbi/otbi-pub-design/access-reports-via-url.html
         ("_xt", src["template"]),
         ("_xf", "csv"),
-        ("_xpt", "0"),
+        ("_xpt", "0" if viewer else "1"),
         ("_xautorun", "true"),
     ]
     query += [(src["projectParam"], code) for code in codes]
@@ -405,12 +405,14 @@ def report_links(projects, from_date, to_date=None, combined=True, source=None):
             "label": f"{len(codes)} project{'' if len(codes) == 1 else 's'}",
             "filename": f"detail_{stamp}.csv",
             "url": report_url(codes, from_date, to_date, src),
+            "viewerUrl": report_url(codes, from_date, to_date, src, viewer=True),
         }]
     return [{
         "project": code,
         "label": code,
         "filename": f"{code}_{stamp}.csv",
         "url": report_url([code], from_date, to_date, src),
+        "viewerUrl": report_url([code], from_date, to_date, src, viewer=True),
     } for code in codes]
 
 

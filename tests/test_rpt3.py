@@ -357,7 +357,11 @@ class Endpoints(unittest.TestCase):
         self.assertEqual(parse_qs(urlparse(result["url"]).query)["_xpt"], ["1"])
         status, detail = self.call('/api/report-links?projects=SPN900001&from=2026-01-01')
         self.assertEqual(status, 200)
-        self.assertEqual(parse_qs(urlparse(detail["links"][0]["url"]).query)["_xpt"], ["0"])
+        detail_query = parse_qs(urlparse(detail["links"][0]["url"]).query)
+        self.assertEqual(detail_query["_xpt"], ["1"])
+        self.assertEqual(detail_query["_xt"], ["RPT07"])
+        self.assertEqual(detail_query["P_FROM_DATE"], ["01-01-2026"])
+        self.assertEqual(parse_qs(urlparse(detail["links"][0]["viewerUrl"]).query)["_xpt"], ["0"])
 
     def test_saved_owner_is_bound_to_profile(self):
         self.call('/api/summary-import', {"csv": report(), "principal": PI})

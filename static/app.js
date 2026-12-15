@@ -2352,6 +2352,12 @@ function troubleshooting(st) {
     '⬇ Download detail report');
   return el('details', { class: 'getdata-more' },
     el('summary', {}, 'Nothing downloaded, or using Safari?'),
+    el('p', { class: 'hint' },
+      'Large history exports can take several minutes. The dashboard watches Downloads for ten minutes. '
+      + 'If Oracle opens a report page instead, use the viewer to run the report and export CSV manually.'),
+    el('a', { class: 'btn', id: 'detail-viewer-link', target: '_blank', rel: 'noopener',
+      onclick: () => { if (LINKS) startWatching('detail'); },
+    }, 'Open report viewer for manual export ↗'),
     el('div', { class: 'hint' },
       'The link only works while you have a live session in the reporting '
       + 'system — open it and log in, then click again. Safari can also '
@@ -2393,6 +2399,8 @@ async function refreshLinks() {
     LINKS = null;
     status.textContent = 'Pick at least one project.';
     $('#dl-link').removeAttribute('href');
+    $('#detail-viewer-link').removeAttribute('href');
+    $('#dl-extra').replaceChildren();
     return;
   }
   const params = new URLSearchParams({
@@ -2406,11 +2414,15 @@ async function refreshLinks() {
     LINKS = payload;
   } catch (err) {
     LINKS = null;
+    $('#dl-link').removeAttribute('href');
+    $('#detail-viewer-link').removeAttribute('href');
+    $('#dl-extra').replaceChildren();
     status.textContent = 'Could not build the link: ' + (err.message || err);
     return;
   }
   const first = LINKS.links[0];
   $('#dl-link').setAttribute('href', first.url);
+  $('#detail-viewer-link').setAttribute('href', first.viewerUrl);
   $('#url-box').value = first.url;
   $('#bm-link').setAttribute('href', LINKS.bookmarklet);
   status.textContent = `${LINKS.projects.length} project`
@@ -2462,9 +2474,13 @@ function startWatching(kind, ms) {
   watchingSince = Date.now() / 1000 - 5;
   watchingKind = kind;
   clearInterval(inboxTimer);
-  const until = Date.now() + (ms || 60000);
+  const until = Date.now() + (ms || 10 * 60000);
   inboxTimer = setInterval(() => {
-    if (Date.now() > until) { clearInterval(inboxTimer); inboxTimer = null; renderInbox(); return; }
+    if (Date.now() > until) {
+      clearInterval(inboxTimer); inboxTimer = null;
+      watchingSince = null; watchingKind = null;
+      renderInbox(); return;
+    }
     refreshInbox();
   }, 2000);
   refreshInbox();
