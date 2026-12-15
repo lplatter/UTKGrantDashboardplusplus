@@ -2258,6 +2258,7 @@ function renderGetData() {
     }, 'Copy link'),
     el('span', { class: 'hint dl-status', id: 'dl-status' }, 'Building link…')),
     extraLinks,
+    detailFileControls(),
     troubleshooting(st),
     el('div', { class: 'inbox-block', id: 'inbox-detail' }));
   box.append(detail);
@@ -2277,6 +2278,55 @@ function renderGetData() {
 
   refreshLinks();
   refreshInbox();
+}
+
+let detailUploadBusy = false;
+let detailUploadMessage = '';
+
+function detailUploadNote(message) {
+  detailUploadMessage = message;
+  const note = $('#detail-import-note');
+  if (note) note.textContent = message;
+}
+
+function detailFileControls() {
+  const file = el('input', {
+    id: 'detail-file', type: 'file', accept: '.csv,text/csv', disabled: detailUploadBusy || null,
+    onchange: async () => {
+      if (!file.files.length || detailUploadBusy) return;
+      const chosen = file.files[0];
+      detailUploadBusy = true;
+      file.disabled = true;
+      clearInterval(inboxTimer); inboxTimer = null;
+      watchingSince = null; watchingKind = null;
+      try {
+        if (!chosen.size || chosen.size > 256 * 1024 * 1024) {
+          throw new Error('Choose a nonempty detail CSV no larger than 256 MB.');
+        }
+        detailUploadNote('Importing ' + chosen.name + ' — uploading and validating…');
+        const response = await fetch(api('/api/detail-import', { name: chosen.name }), {
+          method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: chosen,
+        });
+        const result = await response.json();
+        if (!response.ok || result.error) throw new Error(result.error || 'Detail import failed.');
+        detailUploadNote((result.status === 'unchanged' ? 'Already imported: ' : 'Imported: ')
+          + result.name + ' · ' + result.projectCount + ' projects ✓');
+        await load();
+        $('#getdata-section').classList.remove('collapsed');
+      } catch (error) {
+        detailUploadNote('Import failed: ' + error.message);
+      } finally {
+        detailUploadBusy = false;
+        file.value = ''; file.disabled = false;
+        const current = $('#detail-file');
+        if (current) current.disabled = false;
+      }
+    },
+  });
+  return el('div', { class: 'detail-import' },
+    el('p', { class: 'hint' }, 'Already downloaded? Select your expenditure detail CSV here. Downloads-folder access is not required.'),
+    el('label', { class: 'getdata-row' }, 'Choose detail CSV ', file),
+    el('p', { id: 'detail-import-note', class: 'hint', role: 'status', 'aria-live': 'polite' }, detailUploadMessage));
 }
 
 function windowRow(st) {
@@ -2546,9 +2596,7 @@ function renderInbox() {
       : 'Not watching a downloads folder.';
     for (const box of Object.values(boxes)) {
       box.append(el('div', { class: 'hint', role: 'status' }, message),
-        el('div', { class: 'hint' }, 'Copy the downloaded detail CSV into '
-          + ((INBOX && INBOX.dataDir) || folderLabel())
-          + ', then click Reread local files. For RPT3, use Choose summary CSV above.'),
+        el('div', { class: 'hint' }, 'Use Choose detail CSV above to import the downloaded expenditure report. For RPT3, use Choose summary CSV.'),
         el('button', { class: 'btn btn-x', onclick: refreshInbox }, 'Check again'));
     }
     return;

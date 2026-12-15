@@ -49,6 +49,7 @@ from urllib.parse import parse_qs, urlparse
 
 import spn_reports
 import rpt3
+import detail_import
 
 BASE_DIR = Path(__file__).resolve().parent
 STATIC_DIR = BASE_DIR / "static"
@@ -1599,6 +1600,17 @@ def make_handler(root_dir, inbox_dir=None):
             parts = urlparse(self.path)
             path = parts.path
             query = parse_qs(parts.query, keep_blank_values=True)
+            if path == '/api/detail-import':
+                try:
+                    data_dir = self._data_dir(query)
+                    result = detail_import.import_stream(
+                        self.rfile, int(self.headers.get('Content-Length', '0')),
+                        _one(query, 'name'), data_dir, folder_identity(data_dir)['projects'])
+                    self._send(200, json.dumps(result))
+                except Exception as exc:
+                    self.close_connection = True
+                    self._send(400, json.dumps({'error': str(exc)}))
+                return
             if path not in ("/api/config", "/api/import", "/api/profiles",
                             "/api/summary-import", "/api/summary-refresh", "/api/summary-source"):
                 self._send(404, json.dumps({"error": "not found"}))

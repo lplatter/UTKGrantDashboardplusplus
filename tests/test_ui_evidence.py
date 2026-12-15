@@ -90,8 +90,7 @@ class EvidenceUI(unittest.TestCase):
             error='Access to the downloads folder was denied by the operating system.'))
         self.assertIn('Download discovery unavailable', result['inbox'])
         self.assertIn('denied', result['inbox'])
-        self.assertIn('/dashboard/data', result['inbox'])
-        self.assertIn('Reread local files', result['inbox'])
+        self.assertIn('Choose detail CSV', result['inbox'])
         self.assertNotIn('No new detail report', result['inbox'])
 
     def test_missing_payroll_is_not_zero_and_no_forecast_is_shown(self):

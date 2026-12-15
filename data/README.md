@@ -6,8 +6,9 @@ Put your CSV exports here:
 * one or more **expenditure detail report** exports (filename starts
   with `RPT`)
 
-The dashboard's **Get fresh data** section will download the detail report
-and drop it in here for you — see the README. Any `report_source.json` you
+The dashboard's **Get fresh data** section offers **Choose detail CSV** to
+import a downloaded report into this folder. Automatic discovery also works
+when the dashboard can read Downloads. Any `report_source.json` you
 put here overrides where that download points (host, catalog path, report
 layout name).
 

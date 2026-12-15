@@ -24,6 +24,13 @@ are added. The browser opens Oracle only when you click a download link.
 6. Use the separate detail-download button for RPT007 transactions. Download
    links use Oracle's export mode (`_xpt=1`); the manual-viewer fallback uses
    `_xpt=0`. The project, date and RPT07 layout parameters are preserved.
+   Select an already-downloaded export with **Choose detail CSV** in that
+   section. Files up to 256 MB stream to the local server without requiring
+   Downloads-folder access. The importer checks the entire CSV and, when a
+   summary exists, requires every project to belong to that folder's summary.
+   Identical files are reported as already imported; changed exports are kept
+   alongside earlier ones and transaction deduplication handles overlap.
+   Import status appears below the selector and the dashboard refreshes.
    Use **Use FDI fallback** to switch back to existing
    FDI files; **Use saved RPT3 summary** restores the native snapshot.
 
