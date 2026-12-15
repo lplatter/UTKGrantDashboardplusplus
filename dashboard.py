@@ -294,6 +294,7 @@ def parse_detail(path, labor, nonlabor, meta):
         l_desc_cols = _desc_columns(reader.fieldnames, "L_")
         nl_desc_cols = _desc_columns(reader.fieldnames, "NL_")
         nl_vend_cols = _cols_with(reader.fieldnames, "NL_", ("VEND",))
+        run_dates = {}  # parse repeated RUN_DATE strings once per file
         for r in reader:
             proj = (r.get("PROJ_NUMBER") or "").strip()
             if not proj:
@@ -303,6 +304,13 @@ def parse_detail(path, labor, nonlabor, meta):
                 "name": None, "start": None, "end": None,
                 "faRate": None, "windows": set(),
             })
+            raw_run = (r.get("RUN_DATE") or "").strip()
+            if raw_run not in run_dates:
+                try:
+                    run_dates[raw_run] = rpt3.report_date(raw_run, "RUN_DATE")
+                except ValueError:
+                    run_dates[raw_run] = None
+            m.setdefault("runDates", set()).add(run_dates[raw_run])
             m["name"] = m["name"] or (r.get("PROJ_NAME") or "").strip()
             m["start"] = m["start"] or fdate(r.get("PROJ_START"))
             m["end"] = m["end"] or fdate(r.get("PROJ_END"))
@@ -828,6 +836,14 @@ def _build_payload_uncached(data_dir, root=None):
                 if any(name == path.name for name, _ in plan):
                     PROGRESS.begin_file(path.name, stat.st_size)
                 entry = _cached_detail(path, stat)
+                # Provenance stays per project and per export: a new file for
+                # one grant must not make another grant's history look fresh.
+                files_info[-1]["detailProjects"] = {
+                    pid: {
+                        "runDate": next(iter(m["runDates"])) if len(m.get("runDates", set())) == 1 else None,
+                        "windows": sorted(m["windows"]),
+                    } for pid, m in entry["meta"].items()
+                }
                 for key, t in entry["labor"].items():
                     if key not in labor:
                         labor[key] = dict(t, personAliases=list(t.get('personAliases', [])))
@@ -1012,6 +1028,8 @@ def _analyze(data_dir, root, today_iso, this_month, files_info, dash_files,
             # stretches inside that window no export covers (a top-up that
             # started after the previous export ended leaves one)
             "detailGaps": gaps,
+            "detailSources": [dict(name=f["name"], modified=f["modified"], **f["detailProjects"][pid])
+                              for f in files_info if pid in f.get("detailProjects", {})],
             "latestCharge": latest_charge,
             # where a download that adds the newest charges on top of the
             # exports in hand should start: the first gap, else a few months

@@ -76,6 +76,16 @@ main { max-width: 1180px; margin: 0 auto; padding: 0 20px 48px; }
 }
 [role="tabpanel"][hidden] { display: none !important; }
 .view-links { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 14px; }
+.attention-item { align-items: start; }
+.attention-item > div { flex: 1; }
+.attention-item .btn { white-space: nowrap; }
+.freshness-badge { display: inline-block; padding: 2px 8px; border-radius: 6px; border: 1px solid var(--baseline); }
+.freshness-badge.recent { color: var(--good-text); }
+.freshness-badge.review { color: var(--serious); }
+.freshness-table td, .grant-forecast td { white-space: normal; vertical-align: top; min-width: 130px; padding: 8px; }
+.freshness-sources { margin: 12px 0 22px; }
+.freshness-sources summary { cursor: pointer; }
+#attention-count { color: var(--ink-2); }
 .overview-scroll { overflow-x: auto; margin-top: 16px; }
 .overview-scroll table { min-width: 620px; }
 

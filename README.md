@@ -51,15 +51,18 @@ manual ownership confirmation and never bypasses filtering on raw reports.
   view directly; reload and browser Back/Forward retain that navigation.
   Arrow keys, Home, and End navigate the tab strip. An empty workspace opens
   Data & imports by default, and **Get fresh data** opens that tab directly.
-- **Overview and Forecast:** Overview shows balances across all grants and
-  flags; Forecast holds the selected planning scenario. Deselecting a grant
+- **Overview and Forecast:** Overview shows balances across all grants,
+  Needs attention, and data freshness; Forecast holds the selected planning scenario. Deselecting a grant
   does not hide its balance card in Grants.
   **Forecast membership** lists included, scheduled, excluded, and on-hold
   people, with reasons, last paid month, salary/fringe/fee assumptions,
   support shares, expected end dates, and scheduled pay changes.
 - **Grant balances:** budget, spending, and remaining amounts by category;
   transaction history and spending averages where detail is available.
-- **Flags:** rule-based review prompts, including category overspending.
+- **Needs attention:** links to grants nearing or past their reported end,
+  forecast funding gaps, excluded people, reconciliation differences,
+  unidentified payroll, and stale, missing, or undated reports. It also includes
+  rule-based review prompts such as category overspending.
   These are screening heuristics, not confirmation of sponsor policy or
   permission to rebudget.
 - **People:** named payroll history, observed support splits, and editable
@@ -228,6 +231,42 @@ Selected RPT3 summaries supply the sponsor F&A rate, including zero; otherwise
 the app uses detail metadata or a budget-derived estimate. Escalation assumptions
 are editable. Historical expenses already include posted indirect costs;
 F&A is not added to them again.
+
+Forecasts keep a separate balance for each selected grant. Each grant pays only
+its assigned personnel costs and its own other-spending trend. Surplus funds
+on another grant never automatically cover a shortage. The forecast table shows
+each grant's planned end, first funding gap, balance at that end, and unfunded
+costs through the modeled horizon (the latest selected grant end). Grant-card
+projections use the same calculations. The combined balance chart can stay
+positive even when an individual grant has a funding gap.
+
+Planned personnel costs continue after an earlier grant end and are shown as
+unfunded, until the person's planned end or the overall horizon. The grant's
+other-spending trend stops at its end. End dates are modeled by month, including
+the final month, rather than prorating partial months. The current month is
+modeled in full: its posted costs are added back to the opening balance first.
+Negative balances are preserved. Expected additional funding is a scenario
+assumption applied immediately to that grant only; it is not confirmed funding.
+
+### Data freshness
+
+Overview shows a compact freshness summary; **Data & imports** lists each
+grant's export date, accounting coverage, latest posted charge, local file
+modification date, and source files. A report is recent when its run date is
+within 30 days of the dashboard's analysis date. Transactions additionally need
+coverage through the previous month's end with no known coverage gaps; a
+requested window extending beyond the report's run date does not prove current
+coverage. Refreshing one grant does not refresh another grant's status.
+
+RPT007 run dates are retained separately for each project and source export.
+Missing, invalid, or inconsistent run dates remain unknown. RPT3 import time
+and local file modification dates are displayed separately and never substitute
+for report dates; FDI report freshness remains unknown when its run date is not
+available. A quiet grant can have an old latest charge and a recent export.
+Reload recalculates freshness but does not fetch new Oracle data. Recent exports
+do not establish completeness, and top-ups do not revalidate all older history.
+Forecasts retain their existing evidence gates and additionally warn about
+stale or unknown source dates; a visible scenario is not proof of fresh inputs.
 
 Historical person bars now use actual posted salary, fringe, and employee-ID-
 linked fees for each grant and month. Changing planning salary, fringe, fees,

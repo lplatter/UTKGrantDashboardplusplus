@@ -35,6 +35,8 @@ const fs = require('fs'), vm = require('vm');
 const root = process.argv[1], input = JSON.parse(process.argv[2]);
 const GrantEvidence = require(root + '/static/evidence.js');
 const PayrollIdentity = require(root + '/static/payroll.js');
+const GrantForecast = require(root + '/static/forecast.js');
+const GrantHealth = require(root + '/static/health.js');
 class Element {
   constructor(tag) {
     this.tag = tag; this.nodeType = 1; this.children = []; this.dataset = {};
@@ -55,18 +57,19 @@ const document = {
   addEventListener(){}, querySelectorAll(){return [];},
   querySelector: selector => elements[selector] ||= new Element('div'),
 };
-const context = vm.createContext({document, GrantEvidence, PayrollIdentity, location:{search:''}, URLSearchParams,
+const context = vm.createContext({document, GrantEvidence, PayrollIdentity, GrantForecast, GrantHealth, location:{search:''}, URLSearchParams,
   console, setTimeout, clearTimeout, Intl});
 let src = fs.readFileSync(root + '/static/app.js','utf8').split('/* ---------- wiring ---------- */')[0];
 vm.runInContext(src, context);
 context.input=input;
 vm.runInContext(`
-  DATA = {today:'2026-12-15', projects:input.projects, people:input.detected || [], flags:[], rpt3:{selected:true},
+  DATA = {today:'2026-12-15', projects:input.projects, people:input.detected || [], flags:[], rpt3:input.rpt3 || {selected:true},
           payrollReconciliation:input.reconciliation || []};
   CFG = {ui:{excluded:input.excluded || []}, people:input.people || [], overrides:input.overrides || {},
          hiddenPeople:input.hiddenPeople || [], escalation:{ut:0.03,gra:0.05,fees:0.02}};
   cardModel = {stale:true};
   renderSummary();
+  renderFreshness();
   if (input.portfolio) renderPortfolio();
   if (input.renderPeople) renderPeople();
   if (input.reconciliation) renderPayrollReconciliation();
@@ -82,9 +85,12 @@ const result = vm.runInContext(`({
   selected: cardModel ? [...cardModel.selectedSet] : [],
   teamKeys: cardModel ? cardModel.team.map(t => personKey(t.person)) : [],
   colorKeys: [...personColors.keys()],
+  forecast: cardModel?.forecast || null,
 })`,context);
 result.summary = elements['#summary'].textContent;
 result.overview = elements['#overview'].textContent;
+result.attention = elements['#flags'].textContent;
+result.freshness = elements['#data-freshness'].textContent;
 result.cards = (elements['#portfolio']?.children || []).map(c => c.dataset.project);
 result.people = elements['#people']?.textContent;
 result.inbox = elements['#inbox-detail']?.textContent;
@@ -238,6 +244,66 @@ class EvidenceUI(unittest.TestCase):
             self.assertEqual(posted(baseline)[('2026-11','Other / unassigned grant costs')],35)
         self.assertIn('Excluded', hidden['summary'])
         self.assertIn('Removed from People', hidden['summary'])
+
+    def test_grant_forecast_uses_assigned_costs_and_preserves_unrelated_surplus(self):
+        a, b = project(detail=True), project('SPN900002', detail=True)
+        for p in (a,b):
+            p['end'] = '2027-01-31'
+            p['monthly'] = {'2026-11':0}
+            p['monthlyParts'] = {'2026-11':dict(other=0)}
+        a['totals'].update(remaining=50,committed=10)
+        a['monthly']['2026-12'] = 20
+        a['faRate'] = .5
+        b['totals']['remaining'] = 1000
+        det = employee()
+        person = dict(det,id='scenario',source='payroll',monthlySalary=100,fringeRate=.2,annualFees=120)
+        result = self.render([a,b],detected=[det],people=[person],portfolio=True)
+        f = result['forecast']
+        # 50 remaining - 10 committed + 20 current-month actuals = 60 opening.
+        # Assigned monthly cost: 100 salary * 1.2 fringe * 1.5 F&A + 10 fees = 190.
+        self.assertEqual(f['byProject'][a['id']]['balances'],[-130,-320])
+        self.assertEqual(f['byProject'][b['id']]['balances'],[1000,1000])
+        self.assertEqual(f['firstGap'],'2026-12')
+        self.assertEqual(f['shortfall'],320)
+        self.assertIn('funding gap in Dec 2026', result['attention'])
+        self.assertIn('Balance at planned end', result['summary'])
+        for name in ('summaryBars','portfolioBars'):
+            december = [float(bar['data-value']) for bar in result[name]
+                        if bar['data-phase']=='projected' and bar['data-month']=='2026-12']
+            self.assertAlmostEqual(sum(december),190)
+        funded = self.render([a,b],detected=[det],people=[person],
+                             overrides={a['id']:dict(expectedExtra=200)})['forecast']
+        self.assertEqual(funded['firstGap'],'2027-01')
+        self.assertEqual(funded['byProject'][b['id']]['balances'],[1000,1000])
+
+    def test_ending_this_month_does_not_move_future_salary_to_another_grant(self):
+        a,b = project(detail=True),project('SPN900002',detail=True)
+        for p in (a,b):
+            p['monthlyParts']={'2026-11':dict(other=0)}
+        a['end']='2026-12-31'; b['end']='2027-02-28'
+        a['totals']['remaining']=300; b['totals']['remaining']=1000
+        det=employee()
+        person=dict(det,id='scenario',source='payroll',monthlySalary=100,fringeRate=0,annualFees=0)
+        result=self.render([a,b],detected=[det],people=[person],portfolio=True)
+        f=result['forecast']
+        self.assertEqual(f['firstGap'],'2027-01')
+        self.assertEqual(f['byProject'][a['id']]['atEnd'],200)
+        self.assertEqual(f['shortfall'],200)
+        self.assertIn('Planned costs after grant end',result['summary'])
+        self.assertEqual(f['byProject'][b['id']]['balances'],[1000,1000,1000])
+
+    def test_attention_and_freshness_distinguish_unknown_dates_from_missing_detail(self):
+        p=project(detail=True)
+        p['latestCharge']='2024-02-01'
+        p['detailSources']=[dict(name='detail.csv',modified='2026-12-15',runDate='2026-12-15',
+                                 windows=[['2026-01-01','2026-12-15']])]
+        p['detailWindow']=['2026-01-01','2026-12-15']
+        result=self.render([p],rpt3=dict(selected=True,runDate='2026-10-01',importedAt='2026-12-15'))
+        self.assertIn('RPT3 summary: Refresh needed',result['attention'])
+        self.assertNotIn('transactions date unknown',result['attention'])
+        self.assertIn('Recent',result['freshness'])
+        self.assertIn('2024-02-01',result['freshness'])
+        self.assertIn('Input freshness needs review',result['summary'])
 
     def test_credit_only_history_is_drawn_below_zero_and_conserves_month_total(self):
         p=project(detail=True); p['monthly']={'2026-11':-30}
