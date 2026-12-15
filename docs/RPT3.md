@@ -124,6 +124,13 @@ records, credits, monthly totals, and coverage. These checks do not replace
 verification against an independent payroll source.
 RPT3 summary rows cannot supply those identities or future commitments.
 
+Historical chart bars use posted salary, fringe, and employee-ID-linked fees,
+not planning-rate estimates. Posted indirect costs and unidentified amounts
+remain in Other / unassigned grant costs. Net credits are plotted below zero.
+Forecast membership separately explains who is modeled, excluded, scheduled,
+or on hold and shows the saved assumptions used; planning edits do not rewrite
+historical person costs.
+
 Historical conversion entries can have neither an employee name nor an ID.
 Their amounts remain in grant spending, but they are absent from named
 people's salary histories. Matching total salary and fringe to RPT3 therefore

@@ -47,6 +47,9 @@ manual ownership confirmation and never bypasses filtering on raw reports.
 
 - **Overview and planning:** balances across all grants and a separate selected
   scenario. Deselecting a grant does not hide its balance card.
+  **Forecast membership** lists included, scheduled, excluded, and on-hold
+  people, with reasons, last paid month, salary/fringe/fee assumptions,
+  support shares, expected end dates, and scheduled pay changes.
 - **Grant balances:** budget, spending, and remaining amounts by category;
   transaction history and spending averages where detail is available.
 - **Flags:** rule-based review prompts, including category overspending.
@@ -218,6 +221,22 @@ Selected RPT3 summaries supply the sponsor F&A rate, including zero; otherwise
 the app uses detail metadata or a budget-derived estimate. Escalation assumptions
 are editable. Historical expenses already include posted indirect costs;
 F&A is not added to them again.
+
+Historical person bars now use actual posted salary, fringe, and employee-ID-
+linked fees for each grant and month. Changing planning salary, fringe, fees,
+or F&A assumptions does not change historical bar values; removing a person
+from the forecast does not remove their past charges. Grant-level indirect
+costs, unidentified payroll, unlinked fees, and other charges remain in
+**Other / unassigned grant costs**. Net credits are drawn below zero and included
+in monthly net totals. Undated charges remain in reconciliation/charge lookup
+but are not assigned to a chart month. Lighter bars show modeled future costs.
+
+The membership panel uses the same eligibility decisions as the cost model.
+It exposes the two-month recency rule, seasonal faculty salary months, manual
+support overrides, future starts, departures, and hidden people. Eligible
+people show **On hold** when data checks prevent a forecast. Historical charts
+do not depend on these membership decisions. Changing grant selection does
+change which grants the overview aggregates.
 
 Review forecast membership for people without recent payments, especially
 seasonal faculty salary. A funded-through estimate depends on coverage,

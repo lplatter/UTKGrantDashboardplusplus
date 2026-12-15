@@ -20,6 +20,16 @@ def project(code='SPN900001', detail=False):
                 detailGaps=[])
 
 
+def employee(last_paid='2026-11', faculty=False):
+    return dict(name='Alex Doe', personKey='employee:001', employeeId='001',
+                identityStatus='employee_id', monthlySalary=100, fringeRate=.2,
+                annualFees=12, lastPaid=last_paid, facultySalary=faculty,
+                paidMonthNums=[6, 7] if faculty else [11],
+                salaryHistory={last_paid:100}, salaryByProject={'SPN900001':{last_paid:100}},
+                postedCostsByProject={'SPN900001':{'2026-11':dict(salary=100, fringe=13, fees=2, total=115)}},
+                support=dict(month=last_paid, shares=[dict(project='SPN900001', amount=100, pct=1)]))
+
+
 HARNESS = r"""
 const fs = require('fs'), vm = require('vm');
 const root = process.argv[1], input = JSON.parse(process.argv[2]);
@@ -53,8 +63,8 @@ context.input=input;
 vm.runInContext(`
   DATA = {today:'2026-12-15', projects:input.projects, people:input.detected || [], flags:[], rpt3:{selected:true},
           payrollReconciliation:input.reconciliation || []};
-  CFG = {ui:{excluded:input.excluded || []}, people:input.people || [], overrides:{},
-         hiddenPeople:[], escalation:{ut:0.03,gra:0.05,fees:0.02}};
+  CFG = {ui:{excluded:input.excluded || []}, people:input.people || [], overrides:input.overrides || {},
+         hiddenPeople:input.hiddenPeople || [], escalation:{ut:0.03,gra:0.05,fees:0.02}};
   cardModel = {stale:true};
   renderSummary();
   if (input.portfolio) renderPortfolio();
@@ -78,6 +88,11 @@ result.cards = (elements['#portfolio']?.children || []).map(c => c.dataset.proje
 result.people = elements['#people']?.textContent;
 result.inbox = elements['#inbox-detail']?.textContent;
 result.reconciliation = elements['#payroll-reconciliation']?.textContent;
+const bars = (node) => node ? [
+  ...(node.attrs?.['data-value'] !== undefined ? [node.attrs] : []),
+  ...(node.children || []).flatMap(bars)] : [];
+result.summaryBars = bars(elements['#summary']);
+result.portfolioBars = bars(elements['#portfolio']);
 process.stdout.write(JSON.stringify(result));
 """
 
@@ -177,6 +192,7 @@ class EvidenceUI(unittest.TestCase):
                          identityStatus='employee_id', sharedName=True, monthlySalary=100,
                          fringeRate=.2, annualFees=0, lastPaid='2026-11',
                          salaryHistory={'2026-11':100}, salaryByProject={'SPN900001':{'2026-11':100}},
+                         postedCostsByProject={'SPN900001':{'2026-11':dict(salary=100, fringe=20, fees=0, total=120)}},
                          feesByProject={}, paidMonthNums=[11], facultySalary=False,
                          support=dict(month='2026-11', shares=[dict(project='SPN900001', amount=100, pct=1)]))
                     for ident in ('001', '002')]
@@ -201,6 +217,67 @@ class EvidenceUI(unittest.TestCase):
         self.assertIn('2 payroll records lack an employee ID', result['reconciliation'])
         self.assertIn('UT Conversion Costs', result['reconciliation'])
         self.assertIn('Unidentified historical charges', result['reconciliation'])
+
+    def test_historical_chart_values_ignore_all_planning_rate_changes_and_hidden_people(self):
+        p = project(detail=True)
+        p['monthly'] = {'2026-11':150}
+        det = employee()
+        person = dict(det, id='scenario1', source='payroll')
+        baseline = self.render([p], detected=[det], people=[person], portfolio=True)
+        changed = self.render([p], detected=[det], people=[dict(person, monthlySalary=900,
+                              fringeRate=1.5, annualFees=500, payChangeMonth='2027-01', payChangeSalary=1200)],
+                              overrides={'SPN900001':dict(faRate=.99)}, portfolio=True)
+        hidden = self.render([p], detected=[det], people=[], hiddenPeople=['employee:001'], portfolio=True)
+        for chart in ('summaryBars', 'portfolioBars'):
+            def posted(result):
+                return {(b['data-month'],b['data-series']):b['data-value'] for b in result[chart] if b['data-phase']=='posted'}
+            self.assertEqual(posted(baseline), posted(changed))
+            self.assertEqual(posted(baseline), posted(hidden))
+            self.assertEqual(posted(baseline)[('2026-11','Alex Doe')],115)
+            self.assertEqual(posted(baseline)[('2026-11','Other / unassigned grant costs')],35)
+        self.assertIn('Excluded', hidden['summary'])
+        self.assertIn('Removed from People', hidden['summary'])
+
+    def test_credit_only_history_is_drawn_below_zero_and_conserves_month_total(self):
+        p=project(detail=True); p['monthly']={'2026-11':-30}
+        det=employee(); det['postedCostsByProject']['SPN900001']['2026-11']['total']=-25.5
+        result=self.render([p],detected=[det],people=[dict(det,id='scenario1',source='payroll')],portfolio=True)
+        for chart in ('summaryBars','portfolioBars'):
+            bars=[b for b in result[chart] if b['data-month']=='2026-11' and b['data-phase']=='posted']
+            self.assertEqual(sorted(b['data-value'] for b in bars),[-25.5,-4.5])
+            self.assertEqual(sum(b['data-value'] for b in bars),-30)
+            self.assertTrue(all(b['height']>0 for b in bars))
+
+    def test_seasonal_faculty_exclusion_is_explicit_and_override_matches_actual_team(self):
+        det=employee(last_paid='2026-07',faculty=True)
+        person=dict(det,id='scenario1',source='payroll')
+        result=self.render([project(detail=True)],detected=[det],people=[person])
+        self.assertEqual(result['teamKeys'],[])
+        self.assertIn('Seasonal faculty: review future support',result['summary'])
+        self.assertIn('Last salary: 2026-07',result['summary'])
+        self.assertIn('Salary months: Jun, Jul',result['summary'])
+        person['plannedSupport']=[dict(project='SPN900001',pct=100)]
+        result=self.render([project(detail=True)],detected=[det],people=[person])
+        self.assertEqual(result['teamKeys'],['employee:001'])
+        self.assertIn('Using your planning support split.',result['summary'])
+
+    def test_membership_covers_future_hires_departures_wrong_grant_and_blocked_forecasts(self):
+        det=employee(); person=dict(det,id='scenario1',source='payroll')
+        ended=self.render([project(detail=True)],detected=[det],people=[dict(person,endMonth='2026-10')])
+        self.assertEqual(ended['teamKeys'],[])
+        self.assertIn('Expected end date has passed',ended['summary'])
+        wrong=self.render([project(detail=True)],detected=[det],people=[dict(person,plannedSupport=[dict(project='SPN900002',pct=100)])])
+        self.assertEqual(wrong['teamKeys'],[])
+        self.assertIn('No positive support share on a selected grant',wrong['summary'])
+        future=dict(id='hire1',name='Future hire',source='manual',monthlySalary=200,fringeRate=.2,
+                    annualFees=0,startMonth='2027-02',plannedSupport=[dict(project='SPN900001',pct=100)])
+        scheduled=self.render([project(detail=True)],people=[future])
+        self.assertEqual(scheduled['teamKeys'],['manual:hire1'])
+        self.assertIn('Scheduled to start 2027-02',scheduled['summary'])
+        blocked=self.render([project()],detected=[det],people=[person])
+        self.assertFalse(blocked['modelReady'])
+        self.assertIn('On hold',blocked['summary'])
+        self.assertIn('forecast not running',blocked['summary'])
 
 
 if __name__ == '__main__':

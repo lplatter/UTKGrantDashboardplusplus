@@ -92,6 +92,21 @@ class Payroll(unittest.TestCase):
         self.assertEqual(payroll.kind(transaction(category='Fringe Benefits', type='Dental')), 'fringe')
         self.assertIsNone(payroll.kind(transaction(category='', type='Retirement Contribution')))
 
+    def test_posted_costs_use_exact_employee_charges_not_rates_or_names(self):
+        rows, _ = payroll.identify([
+            transaction(amount='100.50'), transaction(amount='-20'),
+            transaction(amount='12.34567', category='Fringe Benefits'),
+            transaction(amount='7.50', kind='nonlabor', type='Tuition'),
+            transaction(amount='53', kind='nonlabor', category='Indirect Costs', type='Indirect Cost'),
+            transaction(employee='', name='Alex Doe', amount='999'),
+            transaction(amount='555', date=None),
+            transaction(amount='0.50', project='SPN900002')])
+        actual = payroll.posted_costs(rows)['employee:001']
+        self.assertEqual(actual['SPN900001']['2026-11'],
+                         dict(salary=80.5, fringe=12.34567, fees=7.5, total=100.34567))
+        self.assertEqual(actual['SPN900002']['2026-11']['total'], .5)
+        self.assertEqual(set(payroll.posted_costs(rows)), {'employee:001'})
+
     def test_credit_or_transfer_does_not_create_negative_planning_shares(self):
         result = dashboard.current_support({'SPN900001': {'employee:001': {'2026-11': -100}},
                                             'SPN900002': {'employee:001': {'2026-11': 200}}})
@@ -114,6 +129,7 @@ class Payroll(unittest.TestCase):
             self.assertEqual(len(people), 3)
             self.assertEqual(people['employee:001']['salaryByProject']['SPN900001']['2026-11'], 200)
             self.assertEqual(people['employee:001']['fringeRate'], .15)
+            self.assertEqual(people['employee:001']['postedCostsByProject']['SPN900001']['2026-11']['total'], 230)
             self.assertEqual(people['employee:002']['salaryByProject']['SPN900001']['2026-11'], 100)
             self.assertEqual(people['name:alex doe']['identityStatus'], 'ambiguous_name')
             self.assertEqual(data['payrollReconciliation'][0]['comparisons']['salary']['detail'], 500)

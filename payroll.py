@@ -61,6 +61,25 @@ def money(t):
     return Decimal(t.get('amountExact', str(t['amount'])))
 
 
+def posted_costs(transactions):
+    """Posted employee costs only; grant-level indirect/unidentified costs stay separate."""
+    result = {}
+    for t in transactions:
+        if t.get('identityStatus') != 'employee_id' or not t.get('date'):
+            continue
+        category = kind(t) if t['kind'] == 'labor' else (
+            'fees' if 'fee' in normalize(t.get('type')) or 'tuition' in normalize(t.get('type')) else None)
+        if category is None:
+            continue
+        months = result.setdefault(t['personKey'], {}).setdefault(t['project'], {})
+        bucket = months.setdefault(t['date'][:7], dict(salary=Decimal(0), fringe=Decimal(0), fees=Decimal(0)))
+        bucket[category] += money(t)
+    return {person: {project: {month: dict(
+        **{k: float(v) for k, v in amounts.items()}, total=float(sum(amounts.values())))
+        for month, amounts in months.items()} for project, months in projects.items()}
+        for person, projects in result.items()}
+
+
 def reconcile(transactions, projects, summary_rows, identities, recent_from):
     """Compare loaded history to summary categories; never assert period equivalence."""
     grouped = defaultdict(list)

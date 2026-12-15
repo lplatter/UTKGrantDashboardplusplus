@@ -375,6 +375,7 @@ def parse_detail(path, labor, nonlabor, meta):
                         "desc": nl_desc,
                         "vendor": nl_vend,
                         "amount": nl_amt or 0.0,
+                        "amountExact": str(rpt3.amount(str(r.get('NL_EXP_COST') or '0').replace(',', '').replace('$', '').strip(), 'NL_EXP_COST')),
                     }
 
 
@@ -1038,12 +1039,14 @@ def _analyze(data_dir, root, today_iso, this_month, files_info, dash_files,
         for name, bym in ppl.items():
             fees_by_person_proj.setdefault(name, {})[proj_id] = {
                 m: round(v, 2) for m, v in sorted(bym.items()) if abs(v) > 1}
+    actual_costs = payroll.posted_costs(transactions)
     for person in people:
         key = person['personKey']
         person.update(identities[key])
         person["support"] = support.get(key)
         person["salaryByProject"] = by_person_proj.get(key, {})
         person["feesByProject"] = fees_by_person_proj.get(key, {})
+        person['postedCostsByProject'] = actual_costs.get(key, {})
 
     for project in projects:
         for person in project['personnel']:

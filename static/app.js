@@ -501,6 +501,88 @@ function grantFilter() {
   };
 }
 
+function postedPersonCost(person, projects, month) {
+  return [...projects].reduce((sum, project) =>
+    sum + (person?.postedCostsByProject?.[project]?.[month]?.total || 0), 0);
+}
+
+function historicalCostsNote() {
+  return el('p', { class: 'hint' }, 'Historical person bars use posted salary, fringe, and employee-linked fees only. '
+    + 'Indirect costs, unidentified payroll, and other grant charges stay in Other / unassigned grant costs. '
+    + 'Net credits appear below zero. Lighter bars are projections using planning assumptions; undated charges are not plotted.');
+}
+
+function forecastMembership(selectedSet) {
+  const curMonth = DATA.today.slice(0, 7);
+  const listed = new Set(CFG.people.map(personKey));
+  const hidden = DATA.people.filter((d) => !listed.has(personKey(d))
+    && (CFG.hiddenPeople || []).includes(personKey(d)))
+    .map((d) => ({ ...d, source: 'payroll', hiddenFromForecast: true }));
+  return CFG.people.concat(hidden).map((person) => {
+    const original = detectedPerson(person);
+    const shares = supportShares(person, original);
+    const det = original ? { ...original, support: { ...original.support, shares } }
+      : { facultySalary: false, paidMonthNums: [], gra: (person.fringeRate || 0) < .13, support: { shares } };
+    let reason = '';
+    if (person.hiddenFromForecast) reason = 'Removed from People; restore to include.';
+    else if (person.identityReview) reason = person.identityReview;
+    else if (original?.identityStatus && original.identityStatus !== 'employee_id') reason = 'Employee ID missing or ambiguous.';
+    else if (person.endMonth && person.endMonth < curMonth) reason = 'Expected end date has passed (' + person.endMonth + ').';
+    else if (!shares.length) reason = original?.support?.review || 'No grant support split is set.';
+    else if (!selectedSet.size) reason = 'No grants selected for this scenario.';
+    else if (!shares.some((s) => selectedSet.has(s.project) && s.pct > 0)) reason = 'No positive support share on a selected grant.';
+    else if (original && !(original.lastPaid && monthDiff(original.lastPaid, curMonth) <= 2) && !hasSplitOverride(person)) {
+      reason = 'Last salary ' + (original.lastPaid || 'unknown') + '; outside the two-month recency window.'
+        + (original.facultySalary ? ' Seasonal faculty: review future support and set a planning split if appropriate.' : '');
+    }
+    const eligible = !reason;
+    if (eligible) reason = person.startMonth && person.startMonth > curMonth
+      ? 'Scheduled to start ' + person.startMonth + '.'
+      : hasSplitOverride(person) ? 'Using your planning support split.'
+        : 'Recent payroll; using the latest recorded support split.';
+    return { person, det, original, eligible, reason };
+  });
+}
+
+function forecastMembershipView(entries, ready) {
+  const eligible = entries.filter((e) => e.eligible).length;
+  const panel = el('details', { class: 'forecast-membership', open: true },
+    el('summary', {}, 'Forecast membership · ' + (ready ? eligible + ' included' : 'forecast not running')
+      + ' · ' + (entries.length - eligible) + ' excluded'),
+    el('p', { class: 'hint' }, 'Membership uses the same rules as the forecast. Recent means paid within two months of '
+      + DATA.today.slice(0, 7) + '; a reviewed planning split can include someone without recent pay. '
+      + 'These are saved planning assumptions, not verified appointments.'
+      + (!ready ? ' Eligible people stay on hold until grants are selected and data checks pass.' : '')));
+  if (!entries.length) {
+    panel.append(el('p', { class: 'hint' }, 'No payroll or manually entered people to evaluate.'));
+    return panel;
+  }
+  const table = el('table', { class: 'cats' }, el('tr', {},
+    ...['Person', 'Forecast', 'Reason', 'Saved assumptions'].map((v) => el('th', {}, v))));
+  for (const { person, det, original, eligible, reason } of entries) {
+    const split = (det.support?.shares || []).map((s) => {
+      const project = DATA.projects.find((p) => p.id === s.project);
+      return (project?.shortName || s.project) + ' ' + Math.round(s.pct * 1000) / 10 + '%';
+    }).join(' · ');
+    const assumptions = [fmtCents.format(person.monthlySalary || 0) + ' salary/mo',
+      ((person.fringeRate || 0) * 100).toFixed(1) + '% fringe',
+      fmtCents.format(person.annualFees || 0) + ' fees/yr', split || 'No support split',
+      original?.lastPaid ? 'Last salary: ' + original.lastPaid : 'No posted salary month'];
+    if (det.facultySalary) assumptions.push('Salary months: ' + (det.paidMonthNums || []).map((m) => MONTH_NAMES[m - 1]).join(', '));
+    if (person.startMonth) assumptions.push('Start: ' + person.startMonth);
+    if (person.endMonth) assumptions.push('Expected end: ' + person.endMonth);
+    if (person.payChangeMonth && person.payChangeSalary != null) assumptions.push('Pay change: '
+      + person.payChangeMonth + ' → ' + fmtCents.format(person.payChangeSalary) + '/mo');
+    table.append(el('tr', { 'data-person-key': personKey(person) },
+      el('td', {}, PayrollIdentity.label(original || person)),
+      el('td', {}, !eligible ? 'Excluded' : !ready ? 'On hold'
+        : person.startMonth && person.startMonth > DATA.today.slice(0, 7) ? 'Scheduled' : 'Included'),
+      el('td', {}, reason), el('td', {}, assumptions.map((value) => el('div', {}, value)))));
+  }
+  panel.append(el('div', { class: 'payroll-scroll' }, table));
+  return panel;
+}
+
 function renderSummary() {
   const box = $('#summary');
   box.replaceChildren();
@@ -555,6 +637,8 @@ function renderSummary() {
 
   const active = filter.selected;
   const selectedSet = filter.selectedSet;
+  const membership = forecastMembership(selectedSet);
+  box.append(forecastMembershipView(membership, active.length > 0 && GrantEvidence.assess(active, DATA.today).ready));
   if (!active.length) {
     box.append(el('p', { class: 'hint' }, 'No grants selected for this scenario. Grant balances remain visible below.'));
     personColors = new Map();
@@ -611,32 +695,9 @@ function renderSummary() {
     return { frac, mult };
   };
 
-  // current team = people with a salary in the last 2 months of detail data,
-  // plus manual people given planned support (future hires) — minus anyone
-  // whose expected end has passed or whose support is all on unselected awards
-  // (a split entered in the People table overrides payroll's, and also
-  // brings back someone payroll hasn't paid lately)
-  const team = [];
-  for (const person of CFG.people) {
-    const det = detectedPerson(person);
-    if (person.identityReview || (det && det.identityStatus && det.identityStatus !== 'employee_id')) continue;
-    if (person.endMonth && person.endMonth < curMonth) continue;
-    const shares = supportShares(person, det);
-    if (!shares.length) continue;
-    let d;
-    if (det) {
-      const recent = det.lastPaid && monthDiff(det.lastPaid, curMonth) <= 2;
-      if (!recent && !hasSplitOverride(person)) continue;
-      d = { ...det, support: { month: det.support && det.support.month, shares } };
-    } else {
-      d = {
-        facultySalary: false, paidMonthNums: [], salaryByProject: {},
-        gra: (person.fringeRate || 0) < 0.13,  // grad-level fringe => GRA raises
-        support: { shares },
-      };
-    }
-    if (shareMults(d).frac > 0) team.push({ person, det: d });
-  }
+  // Membership explanations and modeled costs use the same decisions.
+  const team = membership.filter((entry) => entry.eligible)
+    .map(({ person, det }) => ({ person, det }));
   // escalation: raises compound each August in projected months (UT and
   // GRA salary rates, plus a fees/tuition rate — editable in People).
   // A scheduled pay change resets the escalation reference: its amount is
@@ -868,7 +929,7 @@ function renderSummary() {
   const teamByKey = new Map(team.map((t) => [personKey(t.person), t]));
   const candidates = new Map();  // stable person key -> detected record
   for (const d of DATA.people) {
-    if (Object.keys(d.salaryHistory || {}).some((m) => m >= (histMonths[0] || curMonth) && m <= curMonth)) {
+    if (Object.values(d.postedCostsByProject || {}).some((months) => Object.keys(months).some((m) => m >= (histMonths[0] || curMonth) && m <= curMonth))) {
       candidates.set(personKey(d), d);
     }
   }
@@ -876,26 +937,10 @@ function renderSummary() {
 
   const persons = [...candidates.entries()].map(([name, det]) => {
     const cfg = cfgByKey.get(name);
-    const histFringe = (cfg ? cfg.fringeRate : det.fringeRate) || 0;
     const inTeam = teamByKey.get(name);
-    const byProj = det.salaryByProject || {};
-    const feesByProj = det.feesByProject || {};
     const values = timeline.map((m, i) => {
       if (i < projStart) {
-        // history from the per-award breakdown, restricted to the selected
-        // awards, with each award's own F&A folded in and the person's
-        // posted fees included (gray history is a residual of actual
-        // totals, so the stacks stay conserved)
-        let sum = 0;
-        for (const pid of Object.keys(byProj)) {
-          if (!selectedSet.has(pid)) continue;
-          sum += (byProj[pid][m] || 0) * (1 + histFringe) * (1 + faOf(pid));
-        }
-        for (const pid of Object.keys(feesByProj)) {
-          if (!selectedSet.has(pid)) continue;
-          sum += feesByProj[pid][m] || 0;
-        }
-        return sum;
+        return postedPersonCost(det, selectedSet, m);
       }
       if (!inTeam) return 0;
       const { person, det: d } = inTeam;
@@ -913,11 +958,10 @@ function renderSummary() {
       total: values.reduce((a, b) => a + b, 0),
       // rank on history only: config edits (pay changes, expected ends)
       // must never reshuffle everyone's colors mid-experiment
-      hist: values.slice(0, projStart).reduce((a, b) => a + b, 0),
+      hist: values.slice(0, projStart).reduce((a, b) => a + Math.abs(b), 0),
     };
-  }).filter((p) => p.total > 1);
-  persons.sort((a, b) => (b.hist - a.hist) || (b.total - a.total)
-    || a.name.localeCompare(b.name));
+  }).filter((p) => p.values.some((v) => Math.abs(v) >= .005));
+  persons.sort((a, b) => (b.hist - a.hist) || a.key.localeCompare(b.key));
 
   const PERSON_COLORS = ['var(--series-2)', 'var(--series-3)', 'var(--series-5)',
     'var(--series-6)', 'var(--series-7)', 'var(--series-8)'];
@@ -935,12 +979,12 @@ function renderSummary() {
   persons.slice(0, PERSON_COLORS.length).forEach((p, i) => personColors.set(p.key, PERSON_COLORS[i]));
   rest.forEach((p) => personColors.set(p.key, 'var(--series-4)'));
   barSeries.push({
-    name: 'non-personnel', color: 'var(--muted)',
+    name: 'Other / unassigned grant costs', color: 'var(--muted)',
     values: timeline.map((m, i) => {
       if (i < projStart) {
         const total = active.reduce((a, p) => a + ((p.monthly || {})[m] || 0), 0);
         const ppl = persons.reduce((a, p) => a + p.values[i], 0);
-        return Math.max(0, total - ppl);
+        return total - ppl;
       }
       return otherTrend;
     }),
@@ -960,7 +1004,7 @@ function renderSummary() {
     legend.append(el('span', { class: 'key' },
       el('span', { class: 'dot', style: `background:${s.color}` }), s.name));
   }
-  card.append(legend);
+  card.append(legend, historicalCostsNote());
   card.append(el('div', { class: 'burn-line' }, 'Awards end: ',
     active.slice().sort((a, b) => (effectiveEnd(a) < effectiveEnd(b) ? -1 : 1))
       .map((p) => `${p.shortName} ${fmtMonth(effectiveEnd(p))}`
@@ -1160,13 +1204,12 @@ function renderPortfolio() {
       // bars: per-person history on this award, plus each person's projected
       // cost attributable to it — the exact model the summary uses
       const otherT = canProject ? cardModel.projectOtherTrend(p) : 0;
-      const fa = (CFG.overrides[p.id] || {}).faRate ?? p.faRate ?? 0;
       const cfgByKey = new Map(CFG.people.map((cp) => [personKey(cp), cp]));
       const detByKey = new Map(DATA.people.map((d) => [personKey(d), d]));
       const teamByKey = new Map((cardModel ? cardModel.team : []).map((t) => [personKey(t.person), t]));
       const names = new Set();
       for (const d of DATA.people) {
-        if ((d.salaryByProject || {})[p.id] || (d.feesByProject || {})[p.id]) names.add(personKey(d));
+        if ((d.postedCostsByProject || {})[p.id]) names.add(personKey(d));
       }
       if (canProject) {
         for (const t of cardModel.team) {
@@ -1177,24 +1220,21 @@ function renderPortfolio() {
       const barSeries = [];
       for (const name of names) {
         const d = detByKey.get(name);
-        const hist = (d && (d.salaryByProject || {})[p.id]) || {};
-        const feesHist = (d && (d.feesByProject || {})[p.id]) || {};
-        const fr = ((cfgByKey.get(name) || d || {}).fringeRate) || 0;
         const t = teamByKey.get(name);
         const values = timeline.map((m, i) => {
-          if (i < projStart) return (hist[m] || 0) * (1 + fr) * (1 + fa) + (feesHist[m] || 0);
+          if (i < projStart) return postedPersonCost(d, new Set([p.id]), m);
           return (canProject && t) ? cardModel.personCostOn(p.id, t, m) : 0;
         });
-        if (values.some((v) => v > 1)) {
+        if (values.some((v) => Math.abs(v) >= .005)) {
           barSeries.push({ name: (d && PayrollIdentity.label(d)) || cfgByKey.get(name)?.name || name, color: personColors.get(name) || 'var(--ink-2)', values });
         }
       }
       barSeries.push({
-        name: 'non-personnel', color: 'var(--muted)',
+        name: 'Other / unassigned grant costs', color: 'var(--muted)',
         values: timeline.map((m, i) => {
           if (i >= projStart) return otherT;
           const tot = (p.monthly || {})[m] || 0;
-          return Math.max(0, tot - barSeries.reduce((a, s) => a + s.values[i], 0));
+          return tot - barSeries.reduce((a, s) => a + s.values[i], 0);
         }),
       });
 
@@ -1217,6 +1257,7 @@ function renderPortfolio() {
         el('div', { class: 'spark-title' },
           'Balance & monthly spend'
           + (canProject ? ` — projected to ${hasExpected ? 'expected end (incl. new funding)' : 'award end'}` : '')));
+      block.append(historicalCostsNote());
       block.append(summaryChart(timeline, projStart, [
         { name: 'projected', values: trend, dashed: true, endLabel: canProject },
         { name: 'balance', values: actual },
@@ -1758,26 +1799,33 @@ function summaryChart(timeline, projStart, lineSeries, barSeries, opts) {
     svg.append(t);
   };
   caption(padT + 9, 'available funds');
-  caption(barTop - 4, 'monthly spend');
-  const stackTot = timeline.map((_, i) => barSeries.reduce((a, s) => a + Math.max(0, s.values[i]), 0));
-  const bmax = Math.max(1, barMax, ...stackTot);
-  const by = (v) => barBot - v / bmax * barH;
-  const bstep = niceStep(bmax / 2);
-  for (let v = 0; v <= bmax + 1; v += bstep) {
+  caption(barTop - 4, 'monthly net spend');
+  const stackTot = timeline.map((_, i) => barSeries.reduce((a, s) => a + (s.values[i] || 0), 0));
+  const positive = timeline.map((_, i) => barSeries.reduce((a, s) => a + Math.max(0, s.values[i] || 0), 0));
+  const negative = timeline.map((_, i) => barSeries.reduce((a, s) => a + Math.min(0, s.values[i] || 0), 0));
+  const bmax = Math.max(1, barMax, ...positive), bmin = Math.min(0, ...negative);
+  const by = (v) => barBot - (v - bmin) / (bmax - bmin) * barH;
+  const bstep = niceStep((bmax - bmin) / 3);
+  for (let v = Math.ceil(bmin / bstep) * bstep; v <= bmax; v += bstep) {
     svg.append(mkLine(padL, W - padR, by(v), by(v), v === 0 ? 'zeroline' : 'gridline'));
     svg.append(mkText(padL - 6, by(v) + 3.5, 'end', fmtK(v)));
   }
   const bw = Math.max(2, slot - 2);
   timeline.forEach((m, i) => {
-    let cum = 0;
+    let positiveCum = 0, negativeCum = 0;
     for (const s of barSeries) {
-      const v = Math.max(0, s.values[i]);
-      if (v < 0.5) continue;
+      const v = s.values[i] || 0;
+      if (Math.abs(v) < .005) continue;
+      const cum = v > 0 ? positiveCum : negativeCum;
       const r = document.createElementNS(NS, 'rect');
       r.setAttribute('x', x(i) - bw / 2);
-      r.setAttribute('y', by(cum + v));
+      r.setAttribute('y', by(Math.max(cum, cum + v)));
       r.setAttribute('width', bw);
-      r.setAttribute('height', Math.max(0.5, by(cum) - by(cum + v)));
+      r.setAttribute('height', Math.max(0.5, Math.abs(by(cum) - by(cum + v))));
+      r.setAttribute('data-series', s.name);
+      r.setAttribute('data-month', m);
+      r.setAttribute('data-value', v);
+      r.setAttribute('data-phase', i >= projStart ? 'projected' : 'posted');
       r.setAttribute('fill', s.color);
       r.setAttribute('fill-opacity', i >= projStart ? '0.45' : '0.9');
       // hovering one segment shows that series alone, not the whole stack
@@ -1785,12 +1833,12 @@ function summaryChart(timeline, projStart, lineSeries, barSeries, opts) {
         e.stopPropagation();
         cross.setAttribute('x1', x(i)); cross.setAttribute('x2', x(i));
         cross.setAttribute('visibility', 'visible');
-        showTip(`${fmtMonth(m)} — ${s.name}: ${fmt$(v)} of ${fmt$(stackTot[i])} out`
+        showTip(`${fmtMonth(m)} — ${s.name}: ${fmtCents.format(v)}; month net ${fmtCents.format(stackTot[i])}`
           + (i >= projStart ? ' (projected)' : ''), e.clientX, e.clientY);
       });
       r.addEventListener('mouseleave', hideTip);
       svg.append(r);
-      cum += v;
+      if (v > 0) positiveCum += v; else negativeCum += v;
     }
   });
 
@@ -1815,12 +1863,12 @@ function summaryChart(timeline, projStart, lineSeries, barSeries, opts) {
     cross.setAttribute('visibility', 'visible');
     const bal = lineSeries.map((s) => s.values[i]).find((v) => v !== null && isFinite(v));
     const parts = barSeries
-      .map((s) => ({ name: s.name, v: Math.max(0, s.values[i]) }))
-      .filter((p) => p.v > 0.5)
-      .sort((a, b) => b.v - a.v);
+      .map((s) => ({ name: s.name, v: s.values[i] || 0 }))
+      .filter((p) => Math.abs(p.v) >= .005)
+      .sort((a, b) => Math.abs(b.v) - Math.abs(a.v));
     const top = parts.slice(0, 3).map((p) => `${p.name} ${fmtK(p.v)}`).join(' · ');
     showTip(`${fmtMonth(timeline[i])} — available ${bal !== undefined ? fmt$(bal) : '—'}`
-      + ` · out ${fmt$(stackTot[i])}${top ? ` (${top}${parts.length > 3 ? ', …' : ''})` : ''}`,
+      + ` · net spend ${fmtCents.format(stackTot[i])}${top ? ` (${top}${parts.length > 3 ? ', …' : ''})` : ''}`,
       e.clientX, e.clientY);
   });
   svg.addEventListener('mouseleave', () => { cross.setAttribute('visibility', 'hidden'); hideTip(); });
