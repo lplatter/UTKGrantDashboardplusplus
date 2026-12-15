@@ -23,8 +23,24 @@
 </header>
 
 <main id="app">
+  <nav class="view-tabs" id="view-tabs" role="tablist" aria-label="Dashboard views">
+    <button type="button" role="tab" id="tab-overview" data-view="overview" aria-controls="view-overview" aria-selected="true" tabindex="0">Overview</button>
+    <button type="button" role="tab" id="tab-grants" data-view="grants" aria-controls="view-grants" aria-selected="false" tabindex="-1">Grants</button>
+    <button type="button" role="tab" id="tab-people" data-view="people" aria-controls="view-people" aria-selected="false" tabindex="-1">People</button>
+    <button type="button" role="tab" id="tab-forecast" data-view="forecast" aria-controls="view-forecast" aria-selected="false" tabindex="-1">Forecast</button>
+    <button type="button" role="tab" id="tab-reconciliation" data-view="reconciliation" aria-controls="view-reconciliation" aria-selected="false" tabindex="-1">Reconciliation</button>
+    <button type="button" role="tab" id="tab-transactions" data-view="transactions" aria-controls="view-transactions" aria-selected="false" tabindex="-1">Transactions</button>
+    <button type="button" role="tab" id="tab-imports" data-view="imports" aria-controls="view-imports" aria-selected="false" tabindex="-1">Data & imports</button>
+  </nav>
+
   <section id="error-panel" hidden></section>
   <section id="notice-panel" class="notice" hidden></section>
+
+  <div role="tabpanel" id="view-overview" data-view="overview" aria-labelledby="tab-overview" tabindex="0">
+  <section id="overview-section">
+    <h2>Overview</h2>
+    <div id="overview"></div>
+  </section>
 
   <section id="flags-section" class="collapsible" data-key="flags">
     <h2><span class="chev">▾</span> Flags</h2>
@@ -35,16 +51,20 @@
       <div id="flags"></div>
     </div>
   </section>
+  </div>
 
-  <section id="summary-section" class="collapsible" data-key="summary">
-    <h2><span class="chev">▾</span> Overview and planning</h2>
+  <div role="tabpanel" id="view-forecast" data-view="forecast" aria-labelledby="tab-forecast" tabindex="0" hidden>
+  <section id="summary-section" data-key="summary">
+    <h2>Forecast</h2>
     <div class="sec-body">
       <div id="summary"></div>
     </div>
   </section>
+  </div>
 
-  <section id="portfolio-section" class="collapsible" data-key="portfolio">
-    <h2><span class="chev">▾</span> Grant balances</h2>
+  <div role="tabpanel" id="view-grants" data-view="grants" aria-labelledby="tab-grants" tabindex="0" hidden>
+  <section id="portfolio-section" data-key="portfolio">
+    <h2>Grant balances</h2>
     <div class="sec-body">
       <div class="portfolio-controls">
         <label class="check"><input type="checkbox" id="show-closed"> Show closed projects</label>
@@ -52,14 +72,18 @@
       <div id="portfolio" class="cards"></div>
     </div>
   </section>
+  </div>
 
-  <section id="payroll-section" class="collapsible" data-key="payroll">
-    <h2><span class="chev">▾</span> Payroll reconciliation</h2>
+  <div role="tabpanel" id="view-reconciliation" data-view="reconciliation" aria-labelledby="tab-reconciliation" tabindex="0" hidden>
+  <section id="payroll-section" data-key="payroll">
+    <h2>Payroll reconciliation</h2>
     <div class="sec-body"><div id="payroll-reconciliation"></div></div>
   </section>
+  </div>
 
-  <section id="people-section" class="collapsible" data-key="people">
-    <h2><span class="chev">▾</span> People</h2>
+  <div role="tabpanel" id="view-people" data-view="people" aria-labelledby="tab-people" tabindex="0" hidden>
+  <section id="people-section" data-key="people">
+    <h2>People</h2>
     <div class="sec-body">
       <p class="hint" id="people-editing-help">Seeded by past payroll. Edits will change projections only. Fees spread out over the year in projection.
         Split a person across grants with <b>+ split</b>, or <b>change split</b> a payroll split into a what-if (and reset it with ↺). The <b>✕</b> by a name removes them.
@@ -68,9 +92,11 @@
       <button id="add-person" class="btn">+ Add person</button>
     </div>
   </section>
+  </div>
 
-  <section id="charges-section" class="collapsible" data-key="charges">
-    <h2><span class="chev">▾</span> Charge lookup</h2>
+  <div role="tabpanel" id="view-transactions" data-view="transactions" aria-labelledby="tab-transactions" tabindex="0" hidden>
+  <section id="charges-section" data-key="charges">
+    <h2>Charge lookup</h2>
     <div class="sec-body">
       <p class="hint">Every transaction posted to your awards, straight from
         the expenditure detail export. Pick one or more awards and a date
@@ -79,9 +105,11 @@
       <div id="charges"></div>
     </div>
   </section>
+  </div>
 
-  <section id="getdata-section" class="collapsible" data-key="getdata">
-    <h2><span class="chev">▾</span> Get fresh data</h2>
+  <div role="tabpanel" id="view-imports" data-view="imports" aria-labelledby="tab-imports" tabindex="0" hidden>
+  <section id="getdata-section" data-key="getdata">
+    <h2>Get fresh data</h2>
     <div class="sec-body">
       <p class="hint">Download an Oracle RPT3 summary, then transaction details.
         The FDI Project Summary remains available as a fallback.
@@ -89,6 +117,7 @@
       <div id="getdata"></div>
     </div>
   </section>
+  </div>
 
   <footer class="foot">
     Local-only: this page is served from 127.0.0.1 on your machine, and the dashboard makes no
@@ -108,6 +137,7 @@
 <script src="/static/evidence.js"></script>
 <script src="/static/payroll.js"></script>
 <script src="/static/summary.js"></script>
+<script src="/static/tabs.js"></script>
 <script src="/static/app.js"></script>
 </body>
 </html>

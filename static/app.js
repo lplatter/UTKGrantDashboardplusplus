@@ -342,6 +342,7 @@ function renderAll() {
   renderPayrollReconciliation();
   renderCharges();
   renderGetData();
+  DashboardTabs.defaultView(DATA.projects.some((p) => p.inDashboard));
 }
 
 function renderStatus() {
@@ -421,7 +422,7 @@ function renderProfiles() {
 }
 
 function switchProfile(name) {
-  const target = location.pathname + (name ? '?pi=' + encodeURIComponent(name) : '');
+  const target = location.pathname + (name ? '?pi=' + encodeURIComponent(name) : '') + location.hash;
   location.assign(target);
 }
 
@@ -581,15 +582,29 @@ function renderSummary() {
   cardModel = null;
   personColors = new Map();
   const projects = DATA.projects.filter((p) => p.inDashboard);
+  const overview = $('#overview');
+  overview.replaceChildren();
   if (projects.length) {
-    box.append(el('div', { class: 'overview' },
+    overview.append(el('div', { class: 'overview' },
       el('h3', {}, `All grants · ${projects.length}`),
-      el('p', {}, 'Budget ', money(projects.reduce((s, p) => s + p.totals.budget, 0)),
-        ' · Spending ', money(projects.reduce((s, p) => s + p.totals.spent, 0)),
-        ' · Budget less spending ', money(projects.reduce((s, p) => s + p.totals.remaining, 0))),
+      el('p', {}, 'Budget ', money(projects.reduce((sum, p) => sum + p.totals.budget, 0)),
+        ' · Spending ', money(projects.reduce((sum, p) => sum + p.totals.spent, 0)),
+        ' · Budget less spending ', money(projects.reduce((sum, p) => sum + p.totals.remaining, 0))),
       DATA.rpt3?.selected ? el('p', { class: 'hint' },
         'RPT3 balances include past-end projects and are not confirmed available funds. '
         + 'Project status must be verified before including a grant in a scenario.') : null));
+    const table = el('table', { class: 'cats' }, el('tr', {},
+      ...['Grant', 'Budget', 'Spent', 'Budget less spending', 'Reported end date'].map((label) => el('th', {}, label))));
+    for (const p of projects) table.append(el('tr', {},
+      el('td', {}, p.shortName), el('td', {}, money(p.totals.budget)),
+      el('td', {}, money(p.totals.spent)), el('td', {}, money(p.totals.remaining)), el('td', {}, p.end || 'Unknown')));
+    overview.append(el('div', { class: 'overview-scroll' }, table),
+      el('div', { class: 'view-links' },
+        el('button', { class: 'btn', onclick: () => DashboardTabs.open('grants', true) }, 'View grant details'),
+        el('button', { class: 'btn', onclick: () => DashboardTabs.open('forecast', true) }, 'Open forecast')));
+  } else {
+    overview.append(el('p', {}, 'No grant data loaded in this workspace.'),
+      el('button', { class: 'btn', onclick: () => $('#getdata-btn').click() }, 'Import grant data'));
   }
   const curMonth = DATA.today.slice(0, 7);
   const filter = grantFilter();
@@ -632,7 +647,7 @@ function renderSummary() {
   const membership = forecastMembership(selectedSet);
   box.append(forecastMembershipView(membership, active.length > 0 && GrantEvidence.assess(active, DATA.today).ready));
   if (!active.length) {
-    box.append(el('p', { class: 'hint' }, 'No grants selected for this scenario. Grant balances remain visible below.'));
+    box.append(el('p', { class: 'hint' }, 'No grants selected for this scenario. Grant balances remain available in the Grants tab.'));
     personColors = new Map();
     return;
   }
@@ -2439,6 +2454,7 @@ function detailFileControls() {
         detailUploadNote((result.status === 'unchanged' ? 'Already imported: ' : 'Imported: ')
           + result.name + ' · ' + result.projectCount + ' projects ✓');
         await load();
+        DashboardTabs.open('imports');
         $('#getdata-section').classList.remove('collapsed');
       } catch (error) {
         detailUploadNote('Import failed: ' + error.message);
@@ -2850,6 +2866,7 @@ async function importFiles(names, target) {
       if (kind === 'pi_dashboard' && into === PI) {
         // the projects it named are now step 2's checkboxes: move on to it
         // (the section would otherwise tuck itself away now that data exists)
+        DashboardTabs.open('imports');
         $('#getdata-section').classList.remove('collapsed');
         const step = $('#getdata-step-2');
         if (step) {
@@ -2872,14 +2889,8 @@ async function importFiles(names, target) {
 
 /* ---------- wiring ---------- */
 
-$('#getdata-btn').addEventListener('click', () => {
-  const sec = $('#getdata-section');
-  sec.classList.remove('collapsed');
-  CFG.ui.collapsed = CFG.ui.collapsed || {};
-  CFG.ui.collapsed.getdata = false;
-  save();
-  sec.scrollIntoView({ behavior: 'smooth', block: 'start' });
-});
+DashboardTabs.init();
+$('#getdata-btn').addEventListener('click', () => DashboardTabs.open('imports', true));
 $('#reload-btn').addEventListener('click', load);
 $('#show-closed').addEventListener('change', renderPortfolio);
 $('#show-notes').addEventListener('change', () => {

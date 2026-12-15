@@ -45,8 +45,15 @@ manual ownership confirmation and never bypasses filtering on raw reports.
 
 ## What the dashboard shows
 
-- **Overview and planning:** balances across all grants and a separate selected
-  scenario. Deselecting a grant does not hide its balance card.
+- **Views:** use the Overview, Grants, People, Forecast, Reconciliation,
+  Transactions, and Data & imports tabs. Switching tabs preserves in-page
+  filters and edits. Links such as `/#people` and `/?pi=Holmes#forecast` open a
+  view directly; reload and browser Back/Forward retain that navigation.
+  Arrow keys, Home, and End navigate the tab strip. An empty workspace opens
+  Data & imports by default, and **Get fresh data** opens that tab directly.
+- **Overview and Forecast:** Overview shows balances across all grants and
+  flags; Forecast holds the selected planning scenario. Deselecting a grant
+  does not hide its balance card in Grants.
   **Forecast membership** lists included, scheduled, excluded, and on-hold
   people, with reasons, last paid month, salary/fringe/fee assumptions,
   support shares, expected end dates, and scheduled pay changes.

@@ -84,6 +84,7 @@ const result = vm.runInContext(`({
   colorKeys: [...personColors.keys()],
 })`,context);
 result.summary = elements['#summary'].textContent;
+result.overview = elements['#overview'].textContent;
 result.cards = (elements['#portfolio']?.children || []).map(c => c.dataset.project);
 result.people = elements['#people']?.textContent;
 result.inbox = elements['#inbox-detail']?.textContent;
@@ -126,7 +127,7 @@ class EvidenceUI(unittest.TestCase):
     def test_deselection_does_not_hide_cards_or_retain_old_model(self):
         projects = [project('SPN900001'), project('SPN900002'), project('SPN900003')]
         result = self.render(projects, excluded=['SPN900001','SPN900003'], portfolio=True)
-        self.assertIn('All grants · 3', result['summary'])
+        self.assertIn('All grants · 3', result['overview'])
         self.assertIn('Selected scenario · 1 of 3 grants', result['summary'])
         self.assertEqual(result['cards'], [p['id'] for p in projects])
         result = self.render(projects, excluded=[p['id'] for p in projects], portfolio=True)
