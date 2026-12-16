@@ -1,16 +1,34 @@
 # UTKGrantDashboard++
 
-UTKGrantDashboard++ builds on [Tova Holmes's UTKGrantDashboard](https://github.com/trholmes/UTKGrantDashboard),
-a local dashboard for UTK principal investigators (PIs). Both versions let you
-review grant balances, look up charges, and model staffing changes. This fork adds
-**direct Oracle RPT3 imports**, **payroll reconciliation by grant**, and
-**forecasts that show when each grant runs short**.
+**Download both Oracle reports directly from the dashboard.** In
+[Tova Holmes's original UTKGrantDashboard](https://github.com/trholmes/UTKGrantDashboard),
+you open the Oracle PI Dashboard, enter the project principal investigator
+(PI), and manually export the FDI Project Summary as a CSV. UTKGrantDashboard++
+requests the **RPT3 financial summary** directly and keeps FDI as a fallback.
+
+Sign in to Oracle in your browser, then use **Get fresh data**.
+
+1. **Download summary CSV** requests RPT3 for the project PI you enter,
+   including Active and Expired contracts.
+   Oracle may return additional rows. Before saving the summary, the dashboard
+   checks the project PI on each raw row and keeps only matches.
+2. **Download detail report CSV** uses the same **RPT007** transaction report
+   as Tova's version. This fork requests a CSV export for the selected projects
+   and dates by default. You can still open the report viewer for a manual export.
+
+If the dashboard can't detect a download, use **Choose summary CSV** or
+**Choose detail CSV** to import the file. [Jump to quick start](#quick-start).
 
 ## What changed in this fork?
 
+Both versions let UTK PIs review grant balances, look up charges, and model
+staffing changes locally. This fork also reconciles payroll by grant and
+shows when each grant is projected to run short.
+
 | Area | [Tova's original version](https://github.com/trholmes/UTKGrantDashboard/tree/5322c7d1391c617de2ba46e54e07fd639bca9845) | UTKGrantDashboard++ |
 | --- | --- | --- |
-| Reports | Uses the FDI Project Summary and RPT007 transaction details. | Validates Oracle RPT3 summaries and filters them by project PI before saving. Retains FDI and adds file selectors for summary and detail CSVs. |
+| Summary download | Manually export the FDI Project Summary in Oracle. | Request the RPT3 CSV directly and filter by project PI on import. |
+| Transaction download | Builds an RPT007 link with projects and dates in viewer mode (`_xpt=0`). | Uses CSV export mode (`_xpt=1`) by default and keeps the viewer as a fallback. |
 | Payroll | Groups payroll charges by name. | Matches employees by ID, flags missing IDs, and compares salary and fringe totals from the summary with RPT007 transactions for each grant. |
 | Cost history | Estimates historical fringe and indirect costs using rates. | Charts posted salary, fringe, and linked fees. Editing a forecast leaves past charges unchanged. |
 | Forecasts | Draws from a shared balance, starting with the earliest-ending grant. | Tracks each grant's assigned costs and first funding gap, even when the overall balance is positive. Shows who is included and why. |
