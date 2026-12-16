@@ -6,13 +6,13 @@ It combines Oracle RPT3 budget summaries with RPT007 expenditure details for
 grant balances, transaction lookup, payroll history, and planning scenarios.
 FDI Project Summary remains available as a fallback.
 
-These instructions describe **`codex/rpt3-local-refresh`**. Select that branch
-before downloading a ZIP, or clone it explicitly:
+[Download the ZIP](https://github.com/lplatter/UTKGrantDashboardplusplus/archive/refs/heads/main.zip)
+and extract it, or clone the repository with Git. Both use the default
+`main` branch.
 
 ```sh
-git clone --branch codex/rpt3-local-refresh https://github.com/lplatter/UTKGrantDashboardplusplus.git
+git clone https://github.com/lplatter/UTKGrantDashboardplusplus.git
 cd UTKGrantDashboardplusplus
-python3 dashboard.py
 ```
 
 ## Quick start
