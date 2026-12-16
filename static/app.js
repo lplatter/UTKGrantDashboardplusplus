@@ -319,7 +319,7 @@ function saveNow() {
 }
 
 async function prepareUpdate() {
-  if (MonthlyReview.pending()) throw new Error('Save your Monthly Review edits before updating.');
+  if (MonthlyReview.pending()) throw new Error('Save your Ledger Reconciliation edits before updating.');
   if (loading || detailUploadBusy || summaryBusy || inboxImports) {
     throw new Error('Wait for the current load or import to finish, then try again.');
   }
@@ -508,7 +508,7 @@ function renderFlags() {
     if (differences.length) add('serious', report.name + ': payroll totals differ',
       differences.map(([k, c]) => k + ': ' + fmtCents.format(c.difference)).join(' · ')
         + '. Compare report periods before interpreting the difference.', 'reconciliation');
-    else if (unavailable) add('warning', report.name + ': reconciliation incomplete',
+    else if (unavailable) add('warning', report.name + ': payroll reconciliation incomplete',
       'A summary category or transaction detail is missing.', 'reconciliation');
     const unresolved = (report.people || []).filter(p => p.identityStatus !== 'employee_id');
     if (unresolved.length) {
@@ -1663,7 +1663,7 @@ function renderPeople() {
     el('b', {}, evidence.missing.length ? evidence.payrollLabel
       : DATA.people.length ? `${DATA.people.length} people found in loaded reports` : 'No named payroll records found'),
     el('p', { class: 'hint' }, 'Past salary charges link people to projects in the loaded period. '
-      + 'They do not establish current appointments or future commitments. Payroll is grouped by employee ID. Names without IDs remain separate and require review; see Payroll reconciliation for unidentified charges.'),
+      + 'They do not establish current appointments or future commitments. Payroll is grouped by employee ID. Names without IDs remain separate and require review; see Payroll Reconciliation for unidentified charges.'),
     evidence.missing.length ? el('button', { class: 'btn', onclick: () => $('#getdata-btn').click() },
       'Load transaction details') : null);
   if (!CFG.people.length && !CFG.hiddenPeople.length) {

@@ -32,7 +32,7 @@ shows when each grant is projected to run short.
 | Payroll | Groups payroll charges by name. | Matches employees by ID, flags missing IDs, and compares salary and fringe totals from the summary with RPT007 transactions for each grant. |
 | Cost history | Estimates historical fringe and indirect costs using rates. | Charts posted salary, fringe, and linked fees. Editing a forecast leaves past charges unchanged. |
 | Forecasts | Draws from a shared balance, starting with the earliest-ending grant. | Tracks each grant's assigned costs and first funding gap, even when the overall balance is positive. Shows who is included and why. |
-| Review | Shows grant cards and spending alerts on one page. | Adds a [Monthly Review](#monthly-review) checklist with local history, a **Needs attention** panel, and checks for report age and coverage by grant. |
+| Review | Shows grant cards and spending alerts on one page. | Adds a [Ledger Reconciliation](#ledger-reconciliation) checklist with local history, a **Needs attention** panel, and checks for report age and coverage by grant. |
 | Code updates | Restart the server manually after changing Python files. | [Detects local code changes](#apply-a-code-update) and offers a restart or page reload. |
 | macOS | Starts manually in Terminal. | Adds optional [background startup at login](#start-at-login-on-macos). |
 
@@ -85,10 +85,11 @@ are fictional.*
 To explore a separate sample dataset, run `python3 demo/make_demo_data.py`,
 then `python3 dashboard.py --data demo/data --no-inbox --port 8790`.
 
-- **Views:** use the Overview, Grants, People, Forecast, Monthly Review, Reconciliation,
-  Transactions, and Data & imports tabs. Switching tabs preserves in-page
-  filters and edits. Links such as `/#people` and `/?pi=Holmes#forecast` open a
-  view directly; reload and browser Back/Forward retain that navigation.
+- **Views:** use the Overview, Grants, People, Forecast, Ledger Reconciliation,
+  Payroll Reconciliation, Transactions, and Data & imports tabs. Switching tabs
+  preserves in-page filters and edits. Links such as `/#people` and
+  `/?pi=Holmes#forecast` open a view directly. Reload and browser Back/Forward
+  retain that navigation.
   Arrow keys, Home, and End navigate the tab strip. An empty workspace opens
   Data & imports by default, and **Get fresh data** opens that tab directly.
 - **Overview and Forecast:** Overview shows balances across all grants,
@@ -107,8 +108,10 @@ then `python3 dashboard.py --data demo/data --no-inbox --port 8790`.
   permission to rebudget.
 - **People:** named payroll history, observed support splits, and editable
   assumptions for hires, departures, pay changes, and future funding.
-- **Payroll reconciliation:** per-grant salary and fringe comparisons, employee
-  attribution, unidentified charges, included credits, and monthly breakdowns.
+- **[Ledger Reconciliation](#ledger-reconciliation)** groups charges by accounting
+  period and tracks your monthly review checklist, notes and approval history.
+- **Payroll Reconciliation** compares salary and fringe totals by grant and
+  shows employee attribution, unidentified charges, credits and monthly breakdowns.
 - **Charge lookup:** dated and undated transactions, expenditure types,
   descriptions, vendors, and transaction numbers from loaded detail exports.
 
@@ -123,11 +126,13 @@ through the previous month, no recent coverage gaps, and named personnel where
 payroll costs are present. These checks do not establish that every historical
 salary charge has an identified recipient.
 
-## Monthly Review
+<a id="monthly-review"></a>
 
-Use **Monthly Review** (`/#monthly-review`) to prepare for a project ledger
-approval in DASH. The separate **Reconciliation** tab compares payroll totals
-across the loaded reports.
+## Ledger Reconciliation
+
+Use **Ledger Reconciliation** (`/#monthly-review`) to prepare for a monthly
+project ledger approval in DASH. Use **Payroll Reconciliation** (`/#reconciliation`)
+to compare salary and fringe totals across the loaded reports.
 
 1. Refresh the summary and RPT007 detail under **Data & imports**. Choose
    **Everything** if you need to check older periods outside the top-up window.

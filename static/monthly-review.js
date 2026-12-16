@@ -273,7 +273,7 @@ const MonthlyReview = (() => {
 
   async function request(url, options) {
     const res = await fetch(url, options);
-    if (res.status === 404) throw new Error('Restart the dashboard to enable Monthly Review.');
+    if (res.status === 404) throw new Error('Restart the dashboard to enable Ledger Reconciliation.');
     const body = await res.json();
     if (!res.ok) throw new Error(body.error || 'Review request failed.');
     return body;
@@ -284,7 +284,7 @@ const MonthlyReview = (() => {
     if (dirty.size && !window.confirm('Discard unsaved review edits and load this period?')) return;
     loading = true;
     const message = $('#review-message');
-    message.textContent = 'Loading monthly review…';
+    message.textContent = 'Loading Ledger Reconciliation…';
     $('#review-grants').inert = true;
     try {
       const result = await request(api('/api/monthly-review', {month}));
