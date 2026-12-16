@@ -105,7 +105,7 @@ class LoginService(unittest.TestCase):
 class DashboardPort(unittest.TestCase):
     def test_strict_port_fails_while_manual_start_tries_next_port(self):
         with tempfile.TemporaryDirectory() as folder, mock.patch.object(
-                dashboard, "ThreadingHTTPServer") as server:
+                dashboard, "DashboardServer") as server:
             args = ["dashboard.py", "--data", folder, "--no-browser", "--no-inbox"]
             server.side_effect = OSError("busy")
             with mock.patch.object(sys, "argv", args + ["--strict-port"]):

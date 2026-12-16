@@ -211,22 +211,26 @@ async function load() {
   btn.disabled = true;
   btn.textContent = 'Reloading…';
   const stopWatching = watchProgress();
+  let received = false;
   try {
     const res = await fetch(api('/api/data'));
     const payload = await res.json();
     if (payload.error) throw new Error(payload.error);
     DATA = payload;
+    received = true;
     $('#error-panel').hidden = true;
     initConfig();
     renderAll();
   } catch (err) {
     const panel = $('#error-panel');
     panel.hidden = false;
-    panel.replaceChildren(el('b', {}, 'Could not load data: '), String(err.message || err));
+    const message = received ? 'Data loaded, but the dashboard could not finish displaying it. '
+      : 'Could not load data: ';
+    panel.replaceChildren(el('b', {}, message), String(err.message || err));
     if (PI) {
       panel.append(' ', el('a', { href: location.pathname }, 'Back to the data folder'));
     }
-    $('#data-status').textContent = 'Not loaded';
+    $('#data-status').textContent = received ? 'Display incomplete' : 'Not loaded';
   } finally {
     stopWatching();
     loading = false;

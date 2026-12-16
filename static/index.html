@@ -33,7 +33,7 @@
     <button type="button" role="tab" id="tab-imports" data-view="imports" aria-controls="view-imports" aria-selected="false" tabindex="-1">Data & imports</button>
   </nav>
 
-  <section id="error-panel" hidden></section>
+  <section id="error-panel" role="alert" hidden></section>
   <section id="notice-panel" class="notice" hidden></section>
 
   <div role="tabpanel" id="view-overview" data-view="overview" aria-labelledby="tab-overview" tabindex="0">
@@ -140,12 +140,33 @@
 </main>
 
 <div id="tooltip" class="tooltip" hidden></div>
-<script src="/static/evidence.js"></script>
-<script src="/static/payroll.js"></script>
-<script src="/static/forecast.js"></script>
-<script src="/static/health.js"></script>
-<script src="/static/summary.js"></script>
-<script src="/static/tabs.js"></script>
-<script src="/static/app.js"></script>
+<script>
+// Load local scripts in order. Start the app only after its dependencies arrive.
+(async () => {
+  function loadScript(name) {
+    return new Promise(resolve => {
+      const script = document.createElement('script');
+      script.src = '/static/' + name + '.js';
+      script.onload = () => resolve(true);
+      script.onerror = () => resolve(false);
+      document.head.append(script);
+    });
+  }
+
+  for (const name of ['evidence', 'payroll', 'forecast', 'health', 'summary', 'tabs', 'app']) {
+    if (await loadScript(name) || await loadScript(name)) continue;
+    document.querySelector('#data-status').textContent = 'Dashboard startup interrupted';
+    const panel = document.querySelector('#error-panel');
+    panel.textContent = `Could not load ${name}.js. `;
+    const retry = document.createElement('button');
+    retry.className = 'btn';
+    retry.textContent = 'Reload page';
+    retry.onclick = () => location.reload();
+    panel.append(retry);
+    panel.hidden = false;
+    return;
+  }
+})();
+</script>
 </body>
 </html>

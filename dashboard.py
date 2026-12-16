@@ -1551,6 +1551,12 @@ CONTENT_TYPES = {
 }
 
 
+class DashboardServer(ThreadingHTTPServer):
+    # Browsers can open more connections at startup than the default backlog
+    # of five permits on older Python versions. macOS can reset the excess.
+    request_queue_size = 64
+
+
 def make_handler(root_dir, inbox_dir=None):
     """The request handler for a data folder (whose PI subfolders, if any,
     are reached with ?pi=<name> on every API call)."""
@@ -1743,7 +1749,7 @@ def main():
     port = args.port
     for candidate in range(args.port, args.port + (1 if args.strict_port else 10)):
         try:
-            httpd = ThreadingHTTPServer(("127.0.0.1", candidate), handler)
+            httpd = DashboardServer(("127.0.0.1", candidate), handler)
             port = candidate
             break
         except OSError as exc:
