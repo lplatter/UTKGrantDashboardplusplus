@@ -76,6 +76,15 @@ manual ownership confirmation and never bypasses filtering on raw reports.
 
 ## What the dashboard shows
 
+![Grants tab comparing three fictional projects, with category budgets, remaining balances, monthly spending charts, and forecasts](docs/screenshot.png)
+
+*Stellar Dynamics is $1,020 over its travel budget even though the grant
+still has funds remaining overall. All projects, people, and amounts shown
+are fictional.*
+
+To explore a separate sample dataset, run `python3 demo/make_demo_data.py`,
+then `python3 dashboard.py --data demo/data --no-inbox --port 8790`.
+
 - **Views:** use the Overview, Grants, People, Forecast, Reconciliation,
   Transactions, and Data & imports tabs. Switching tabs preserves in-page
   filters and edits. Links such as `/#people` and `/?pi=Holmes#forecast` open a
@@ -113,12 +122,6 @@ Forecasts require completed-month history for every selected grant, coverage
 through the previous month, no recent coverage gaps, and named personnel where
 payroll costs are present. These checks do not establish that every historical
 salary charge has an identified recipient.
-
-![Earlier dashboard view with fictional demo data](docs/screenshot.png)
-
-*This illustrates the earlier interface; current controls and labels differ.
-Generate fictional data with `python3 demo/make_demo_data.py`, then run
-`python3 dashboard.py --data demo/data`.*
 
 ## Summary reports: RPT3 or FDI
 
