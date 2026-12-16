@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Grant Dashboard++</title>
+<meta name="dashboard-version" content="__PAGE_VERSION__">
 <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
@@ -19,6 +20,10 @@
     </label>
     <button id="getdata-btn" class="btn" title="Build one-click links to download fresh exports">Get fresh data</button>
     <button id="reload-btn" class="btn" title="Read saved local files again; this does not download reports">Reread local files</button>
+  </div>
+  <div id="update-panel" hidden>
+    <span id="update-message" role="status"></span>
+    <button type="button" id="update-action" class="btn primary"></button>
   </div>
 </header>
 
@@ -153,7 +158,7 @@
     });
   }
 
-  for (const name of ['evidence', 'payroll', 'forecast', 'health', 'summary', 'tabs', 'app']) {
+  for (const name of ['evidence', 'payroll', 'forecast', 'health', 'summary', 'tabs', 'updates', 'app']) {
     if (await loadScript(name) || await loadScript(name)) continue;
     document.querySelector('#data-status').textContent = 'Dashboard startup interrupted';
     const panel = document.querySelector('#error-panel');

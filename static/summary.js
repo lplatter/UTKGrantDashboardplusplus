@@ -41,7 +41,7 @@ function summaryControls() {
     onchange: async () => {
       if (!file.files.length || summaryBusy) return;
       summaryBusy = true;
-      clearTimeout(summaryTimer);
+      clearTimeout(summaryTimer); summaryTimer = null;
       try {
         const chosen = file.files[0];
         if (chosen.size > 1500000) throw new Error('Summary CSV is too large for manual import. Use the download watcher.');
@@ -71,7 +71,7 @@ function summaryControls() {
       if (summaryBusy) return;
       if (!principal.value.trim()) { summaryNote('Enter the exact project PI name first.'); principal.focus(); return; }
       summaryBusy = true;
-      clearTimeout(summaryTimer);
+      clearTimeout(summaryTimer); summaryTimer = null;
       // Open synchronously on the click so browser popup protection permits it.
       const tab = window.open('about:blank', '_blank');
       if (tab) tab.opener = null;
@@ -119,7 +119,7 @@ function summaryControls() {
         if (summaryBusy) return;
         summaryBusy = true;
         try {
-          clearTimeout(summaryTimer);
+          clearTimeout(summaryTimer); summaryTimer = null;
           await summaryRequest('/api/summary-source', { source: saved.selected ? 'fdi' : 'rpt3' });
           await load();
         } catch (error) { summaryNote(error.message); }
@@ -131,6 +131,7 @@ function summaryControls() {
 }
 
 async function pollSummary(ticket) {
+  summaryTimer = null;
   if (summaryBusy) { summaryTimer = setTimeout(() => pollSummary(ticket), 3000); return; }
   summaryBusy = true;
   try {

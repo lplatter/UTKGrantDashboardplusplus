@@ -15,6 +15,7 @@ review grant balances, look up charges, and model staffing changes. This fork ad
 | Cost history | Estimates historical fringe and indirect costs using rates. | Charts posted salary, fringe, and linked fees. Editing a forecast leaves past charges unchanged. |
 | Forecasts | Draws from a shared balance, starting with the earliest-ending grant. | Tracks each grant's assigned costs and first funding gap, even when the overall balance is positive. Shows who is included and why. |
 | Review | Shows grant cards and spending alerts on one page. | Adds tabs, a **Needs attention** panel, and separate checks for report age and transaction coverage by grant. |
+| Code updates | Restart the server manually after changing Python files. | [Detects local code changes](#apply-a-code-update) and offers a restart or page reload. |
 | macOS | Starts manually in Terminal. | Adds optional [background startup at login](#start-at-login-on-macos). |
 
 ## Quick start
@@ -337,9 +338,6 @@ python3 dashboard.py --no-inbox
 ```
 
 For manual startup, keep the launcher or terminal open and stop with Ctrl-C.
-After updating code, restart the server and reload the browser. When replacing
-a ZIP checkout, preserve the entire `data/` folder, including hidden
-`.rpt3-summary.json` and scenario settings in `config.json`.
 
 Command-line detail links are also available:
 
@@ -354,6 +352,31 @@ native RPT3 snapshot. For RPT3-only folders, use the dashboard or pass project
 numbers explicitly. `report_source.json` overrides detail-report host,
 catalog path, layout, and parameters. The RPT3 URL is configured separately
 in `rpt3.py`.
+
+### Apply a code update
+
+Run `git pull --ff-only` in the dashboard folder. If you use ZIP downloads,
+update the code in the same folder and preserve the entire `data/` folder,
+including the hidden `.rpt3-summary.json` and scenario settings in `config.json`.
+
+The dashboard checks local files when you open or return to the tab and every
+30 seconds while it is visible. It never checks GitHub or pulls updates for
+you. Once the update has finished, use the button in the header.
+
+| Button | When it appears | What it does |
+| --- | --- | --- |
+| **Restart dashboard** | The running Python code has changed on disk. | Restarts the local server on the same port with your existing data and download settings, then reloads your current workspace and tab. |
+| **Reload page** | Only the browser files changed, or another tab already restarted the server. | Refreshes this tab without restarting the server. |
+
+The button saves pending scenario edits in this tab first. Finish any imports
+and save changes in other tabs before restarting. A server restart affects
+all open workspaces. Updating reports or editing settings does not trigger
+the banner. **Reread local files** refreshes grant data only.
+
+**Upgrading from a version without these buttons?** Restart once using your
+usual launcher and refresh the page. For macOS login startup, double-click
+**Enable Dashboard at Login.command** again. Use the same steps if the page
+does not reconnect after an update.
 
 ### Start at login on macOS
 
@@ -371,8 +394,8 @@ a folder you plan to keep. Each Mac account can enable one copy at a time.
 
 To stop the service and remove it from login startup, double-click
 **Disable Dashboard at Login.command**. Your reports and settings stay in
-`data/`. After updating the code or Python, run **Enable** again to restart
-the service and reload the page. Before moving or replacing the dashboard
+`data/`. If you change Python installations, run **Enable** again to update
+the interpreter path. Before moving or replacing the dashboard
 folder, disable the service, preserve `data/`, then enable it in the new folder.
 
 You can also run any of these commands from the dashboard folder in Terminal
@@ -418,6 +441,7 @@ python3 -m unittest discover tests
 node --check static/app.js
 node --check static/summary.js
 node --check static/payroll.js
+node --check static/updates.js
 ```
 
 Tests cover summary ownership filtering and atomic replacement, dates,

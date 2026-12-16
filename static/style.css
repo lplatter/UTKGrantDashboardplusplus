@@ -112,6 +112,13 @@ h3 { font-size: 14px; margin: 0; }
   padding: 14px 20px; border-bottom: 1px solid var(--grid);
   background: var(--surface); position: sticky; top: 0; z-index: 5;
 }
+.topbar:has(#update-panel:not([hidden])) { flex-wrap: wrap; }
+#update-panel:not([hidden]) {
+  display: flex; flex: 1 0 100%; flex-wrap: wrap; align-items: center;
+  gap: 8px 16px; border-top: 1px solid var(--grid);
+  margin-top: 10px; padding-top: 10px; font-size: 13px;
+}
+#update-message { flex: 1 1 280px; }
 .topbar-actions { display: flex; align-items: center; gap: 10px; }
 .topbar-actions .btn { white-space: nowrap; }
 .save-indicator { color: var(--good-text); font-size: 12px; }

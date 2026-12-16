@@ -292,16 +292,44 @@ function initConfig() {
   if (migrated || added) save();
 }
 
+let lastSave = Promise.resolve(true);
+
 function save() {
   clearTimeout(saveTimer);
-  saveTimer = setTimeout(async () => {
+  saveTimer = setTimeout(saveNow, 600);
+}
+
+function saveNow() {
+  clearTimeout(saveTimer);
+  saveTimer = null;
+  const body = JSON.stringify(CFG);
+  // Preserve edit order, including a final save just before a restart.
+  lastSave = lastSave.then(async () => {
+    const ind = $('#save-indicator');
+    let ok = false;
     try {
-      await fetch(api('/api/config'), { method: 'POST', body: JSON.stringify(CFG) });
-      const ind = $('#save-indicator');
-      ind.hidden = false;
-      setTimeout(() => { ind.hidden = true; }, 1500);
-    } catch { /* server gone; nothing to do */ }
-  }, 600);
+      ok = (await fetch(api('/api/config'), { method: 'POST', body })).ok;
+    } catch { /* Show the failure and retain the unsaved state. */ }
+    ind.textContent = ok ? 'Saved ✓' : 'Save failed';
+    ind.hidden = false;
+    if (ok) setTimeout(() => { if (ind.textContent === 'Saved ✓') ind.hidden = true; }, 1500);
+    return ok;
+  });
+}
+
+async function prepareUpdate() {
+  if (loading || detailUploadBusy || summaryBusy || inboxImports) {
+    throw new Error('Wait for the current load or import to finish, then try again.');
+  }
+  if (summaryTimer || inboxTimer) {
+    if (!window.confirm('An Oracle download is pending. Stop watching for it and continue?')) return false;
+    clearTimeout(summaryTimer);
+    clearInterval(inboxTimer);
+    summaryTimer = inboxTimer = watchingSince = watchingKind = null;
+  }
+  if (saveTimer !== null || !await lastSave) saveNow();
+  if (!await lastSave) throw new Error('Could not save your edits. Update paused. Try again.');
+  return true;
 }
 
 /* ---------- rendering ---------- */
@@ -2952,6 +2980,7 @@ function inboxBlock(box, kind, files, unrecognized) {
   box.append(row);
 }
 
+let inboxImports = 0;
 async function importFiles(names, target) {
   // target: another PI folder to import into (default: this page's)
   const first = (INBOX && INBOX.files || []).find((f) => names.includes(f.name));
@@ -2961,6 +2990,7 @@ async function importFiles(names, target) {
   const note = el('div', { class: 'hint' },
     'Copying ' + names.join(', ') + ' into ' + folderLabel(into) + '…');
   if (box) box.prepend(note);
+  inboxImports++;
   try {
     const res = await fetch(api('/api/import', null, into), {
       method: 'POST', body: JSON.stringify({ names }),
@@ -2993,6 +3023,8 @@ async function importFiles(names, target) {
     if (box) {
       box.prepend(el('div', { class: 'hint' }, 'Import failed: ' + (err.message || err)));
     }
+  } finally {
+    inboxImports--;
   }
   refreshInbox();
 }
@@ -3000,6 +3032,7 @@ async function importFiles(names, target) {
 /* ---------- wiring ---------- */
 
 DashboardTabs.init();
+watchDashboardUpdates(prepareUpdate);
 $('#getdata-btn').addEventListener('click', () => DashboardTabs.open('imports', true));
 $('#reload-btn').addEventListener('click', load);
 $('#show-closed').addEventListener('change', renderPortfolio);

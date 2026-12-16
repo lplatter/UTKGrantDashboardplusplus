@@ -50,6 +50,7 @@ from urllib.parse import parse_qs, urlparse
 import spn_reports
 import rpt3
 import detail_import
+import dashboard_updates
 import payroll
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -1557,10 +1558,12 @@ class DashboardServer(ThreadingHTTPServer):
     request_queue_size = 64
 
 
-def make_handler(root_dir, inbox_dir=None):
+def make_handler(root_dir, inbox_dir=None, updates=None):
     """The request handler for a data folder (whose PI subfolders, if any,
     are reached with ?pi=<name> on every API call)."""
     root_dir = Path(root_dir)
+
+    updates = updates or dashboard_updates.LocalUpdates()
 
     class Handler(BaseHTTPRequestHandler):
         server_version = "UTKGrantDashboard/1.0"
@@ -1585,7 +1588,15 @@ def make_handler(root_dir, inbox_dir=None):
                 self._send(404, json.dumps({"error": "not found"}))
                 return
             ctype = CONTENT_TYPES.get(real.suffix, "application/octet-stream")
-            self._send(200, real.read_bytes(), ctype)
+            content = real.read_bytes()
+            if real == STATIC_DIR / "index.html":
+                try:
+                    version = updates.page_version()
+                except OSError:
+                    self._send(503, "Dashboard files are changing. Reload shortly.", "text/plain")
+                    return
+                content = content.replace(b"__PAGE_VERSION__", version.encode("ascii"))
+            self._send(200, content, ctype)
 
         def _local_caller(self):
             """Refuse anything that isn't this page talking to its own server.
@@ -1618,6 +1629,11 @@ def make_handler(root_dir, inbox_dir=None):
                 self._send_file(STATIC_DIR / "index.html")
             elif path.startswith("/static/"):
                 self._send_file(STATIC_DIR / path[len("/static/"):])
+            elif path == "/api/version":
+                try:
+                    self._send(200, json.dumps(updates.status()))
+                except OSError:
+                    self._send(503, json.dumps({"error": "Dashboard files are changing. Try again shortly."}))
             elif path == "/api/progress":
                 # never waits on a build — it is how the page watches one
                 self._send(200, json.dumps(PROGRESS.snapshot()))
@@ -1650,9 +1666,43 @@ def make_handler(root_dir, inbox_dir=None):
             else:
                 self._send(404, json.dumps({"error": "not found"}))
 
+        def _restart(self):
+            # A different local web page must not be able to restart this process.
+            host = self.headers.get("Host")
+            port = self.server.server_port
+            if (host not in (f"127.0.0.1:{port}", f"localhost:{port}")
+                    or self.headers.get("Origin") != f"http://{host}"
+                    or self.headers.get("X-Dashboard-Instance") != updates.instance):
+                self._send(403, json.dumps({"error": "Reload the dashboard before restarting."}))
+                return
+            try:
+                updates.request_restart()
+            except RuntimeError as exc:
+                self._send(409, json.dumps({"error": str(exc)}))
+                return
+            except (OSError, SyntaxError, ValueError):
+                self._send(409, json.dumps({"error": "Check that the code update is complete and valid."}))
+                return
+            try:
+                self._send(202, json.dumps({"restarting": True}))
+            finally:
+                self.server.shutdown()
+
         def do_POST(self):
             if not self._local_caller():
                 return
+            if self.path == "/api/restart":
+                self._restart()
+                return
+            if not updates.begin_write():
+                self._send(503, json.dumps({"error": "Dashboard restarting. Try again shortly."}))
+                return
+            try:
+                self._write()
+            finally:
+                updates.end_write()
+
+        def _write(self):
             parts = urlparse(self.path)
             path = parts.path
             query = parse_qs(parts.query, keep_blank_values=True)
@@ -1744,13 +1794,12 @@ def main():
     data_dir.mkdir(parents=True, exist_ok=True)
     inbox_dir = None if args.no_inbox or not args.downloads.is_dir() else args.downloads
 
-    handler = make_handler(data_dir, inbox_dir)
+    updates = dashboard_updates.LocalUpdates()
+    handler = make_handler(data_dir, inbox_dir, updates)
     httpd = None
-    port = args.port
     for candidate in range(args.port, args.port + (1 if args.strict_port else 10)):
         try:
             httpd = DashboardServer(("127.0.0.1", candidate), handler)
-            port = candidate
             break
         except OSError as exc:
             if args.strict_port:
@@ -1758,6 +1807,7 @@ def main():
     if httpd is None:
         raise SystemExit(f"Could not bind a port in {args.port}-{args.port + 9}.")
 
+    port = httpd.server_port
     url = f"http://127.0.0.1:{port}"
     print(f"UTKGrantDashboard serving {data_dir} at {url}  (Ctrl-C to stop)")
     if not args.no_browser:
@@ -1766,6 +1816,11 @@ def main():
         httpd.serve_forever()
     except KeyboardInterrupt:
         print("\nStopped.")
+        return
+    finally:
+        httpd.server_close()
+    if updates.restarting:
+        dashboard_updates.restart(args, port)
 
 
 if __name__ == "__main__":
