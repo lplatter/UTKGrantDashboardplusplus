@@ -1720,6 +1720,8 @@ def make_handler(root_dir, inbox_dir=None):
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--port", type=int, default=8787)
+    ap.add_argument("--strict-port", action="store_true",
+                    help="fail if the requested port is busy (used for login startup)")
     ap.add_argument("--data", type=Path, default=DEFAULT_DATA_DIR,
                     help="folder containing the CSV exports (default: ./data); "
                          "a subfolder per PI if you look after several")
@@ -1739,13 +1741,14 @@ def main():
     handler = make_handler(data_dir, inbox_dir)
     httpd = None
     port = args.port
-    for candidate in range(args.port, args.port + 10):
+    for candidate in range(args.port, args.port + (1 if args.strict_port else 10)):
         try:
             httpd = ThreadingHTTPServer(("127.0.0.1", candidate), handler)
             port = candidate
             break
-        except OSError:
-            continue
+        except OSError as exc:
+            if args.strict_port:
+                raise SystemExit(f"Could not bind port {args.port}. {exc}") from exc
     if httpd is None:
         raise SystemExit(f"Could not bind a port in {args.port}-{args.port + 9}.")
 

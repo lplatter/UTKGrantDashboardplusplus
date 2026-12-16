@@ -18,9 +18,10 @@ python3 dashboard.py
 ## Quick start
 
 1. **Start the dashboard.** Python 3.9+ is required. On macOS, double-click
-   `Start Dashboard.command`; on Windows, use `Start Dashboard.bat`.
+   `Start Dashboard.command` or [enable background startup at login](#start-at-login-on-macos).
+   On Windows, use `Start Dashboard.bat`.
    From a terminal, run `python3 dashboard.py` (or `py -3 dashboard.py`
-   on Windows). The browser opens `http://127.0.0.1:8787`.
+   on Windows). Manual startup opens `http://127.0.0.1:8787` in your browser.
 2. **Import the summary.** Open **Get fresh data**. Under **Download summary —
    budgets and spending**, enter the exact project PI name and click
    **Download summary CSV**. Sign into Oracle in that browser as needed.
@@ -324,7 +325,7 @@ python3 dashboard.py --downloads /path/to/downloads
 python3 dashboard.py --no-inbox
 ```
 
-Keep the launcher/terminal running while using the app; stop with Ctrl-C.
+For manual startup, keep the launcher or terminal open and stop with Ctrl-C.
 After updating code, restart the server and reload the browser. When replacing
 a ZIP checkout, preserve the entire `data/` folder, including hidden
 `.rpt3-summary.json` and scenario settings in `config.json`.
@@ -342,6 +343,45 @@ native RPT3 snapshot. For RPT3-only folders, use the dashboard or pass project
 numbers explicitly. `report_source.json` overrides detail-report host,
 catalog path, layout, and parameters. The RPT3 URL is configured separately
 in `rpt3.py`.
+
+### Start at login on macOS
+
+This is optional. Cloning the repository or running the normal launcher leaves
+your login settings unchanged. Install Python 3.9+ and put the dashboard in
+a folder you plan to keep. Each Mac account can enable one copy at a time.
+
+1. If you started the dashboard manually, press **Control-C** in its Terminal
+   window to free port 8787.
+2. Double-click **Enable Dashboard at Login.command** in the dashboard folder.
+   Wait for the running message, then close Terminal.
+3. Open and bookmark [your dashboard](http://127.0.0.1:8787/). The service
+   starts immediately and at each login without opening a browser or Terminal.
+   Use the bookmark instead of starting another copy.
+
+To stop the service and remove it from login startup, double-click
+**Disable Dashboard at Login.command**. Your reports and settings stay in
+`data/`. After updating the code or Python, run **Enable** again to restart
+the service and reload the page. Before moving or replacing the dashboard
+folder, disable the service, preserve `data/`, then enable it in the new folder.
+
+You can also run any of these commands from the dashboard folder in Terminal
+as your own user, without `sudo`.
+
+| Action | Command |
+| --- | --- |
+| Enable or restart | `python3 macos_login.py enable` |
+| Check status | `python3 macos_login.py status` |
+| Stop and disable | `python3 macos_login.py disable` |
+
+The installer creates `~/Library/LaunchAgents/local.utkgrantdashboard.plist`
+using your Python and dashboard paths. macOS restarts the service if it
+crashes. It listens only on `127.0.0.1:8787`. Other users on the same Mac
+may be able to reach the dashboard while it runs. It uses the existing local
+data and does not sign in to Oracle or schedule report downloads.
+
+If the page is unavailable, run the status command, check macOS **Login Items**
+and make sure port 8787 is free before enabling again. If macOS restricts
+Downloads access, use the CSV selectors in **Data & imports**.
 
 ## Several PIs on one machine
 
