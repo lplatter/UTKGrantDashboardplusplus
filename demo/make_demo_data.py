@@ -127,7 +127,8 @@ def write_detail(labor, nonlabor):
             "L_TRX_NUM", "L_LAB_TRX", "L_PER_NUM", "L_PER_NAME",
             "L_EXP_DATE", "L_EXP_TYPE", "L_EXP_CAT", "L_EXP_COST",
             "NL_TRX_NUM", "NL_PER_NAME", "NL_EXP_DATE", "NL_EXP_TYPE",
-            "NL_EXP_CAT", "NL_EXP_COST", "NL_EXP_CMNT", "NL_VEND_NAME"]
+            "NL_EXP_CAT", "NL_EXP_COST", "NL_EXP_CMNT", "NL_VEND_NAME",
+            "L_ACCT_DATE", "NL_ACCT_DATE", "RUN_DATE"]
     with open(OUT / "RPT_DEMO - Expenditure Detail Report.csv", "w",
               newline="") as f:
         w = csv.writer(f)
@@ -144,12 +145,15 @@ def write_detail(labor, nonlabor):
             trx += 1
             w.writerow(meta(proj) + [trx, f"C{trx}R1", num, person,
                                      f"{m}-28", ty, cat, amt,
-                                     "", "", "", "", "", "", "", ""])
+                                     "", "", "", "", "", "", "", "",
+                                     f"{m}-28", "", "2026-08-01"])
         for proj, m, ty, cat, person, amt, desc, vend in nonlabor:
             trx += 1
             w.writerow(meta(proj) + ["", "", "", "", "", "", "", "",
                                      trx, person, f"{m}-15", ty, cat, amt,
-                                     desc, vend])
+                                     desc, vend, "",
+                                     "2026-07-03" if m == "2026-06" and cat == "Travel" else f"{m}-15",
+                                     "2026-08-01"])
 
 
 def write_pi_dashboard(labor, nonlabor):

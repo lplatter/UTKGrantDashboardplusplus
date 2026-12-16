@@ -11,7 +11,7 @@ import threading
 
 ROOT = Path(__file__).resolve().parent
 PYTHON_FILES = ("dashboard.py", "dashboard_updates.py", "detail_import.py",
-                "payroll.py", "rpt3.py", "spn_reports.py")
+                "monthly_review.py", "payroll.py", "rpt3.py", "spn_reports.py")
 
 
 def fingerprint(paths):

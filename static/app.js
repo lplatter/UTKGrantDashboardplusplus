@@ -221,6 +221,7 @@ async function load() {
     $('#error-panel').hidden = true;
     initConfig();
     renderAll();
+    MonthlyReview.refresh();
   } catch (err) {
     const panel = $('#error-panel');
     panel.hidden = false;
@@ -318,6 +319,7 @@ function saveNow() {
 }
 
 async function prepareUpdate() {
+  if (MonthlyReview.pending()) throw new Error('Save your Monthly Review edits before updating.');
   if (loading || detailUploadBusy || summaryBusy || inboxImports) {
     throw new Error('Wait for the current load or import to finish, then try again.');
   }
@@ -3032,6 +3034,7 @@ async function importFiles(names, target) {
 /* ---------- wiring ---------- */
 
 DashboardTabs.init();
+MonthlyReview.init();
 watchDashboardUpdates(prepareUpdate);
 $('#getdata-btn').addEventListener('click', () => DashboardTabs.open('imports', true));
 $('#reload-btn').addEventListener('click', load);

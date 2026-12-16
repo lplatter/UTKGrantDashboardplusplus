@@ -32,7 +32,7 @@ shows when each grant is projected to run short.
 | Payroll | Groups payroll charges by name. | Matches employees by ID, flags missing IDs, and compares salary and fringe totals from the summary with RPT007 transactions for each grant. |
 | Cost history | Estimates historical fringe and indirect costs using rates. | Charts posted salary, fringe, and linked fees. Editing a forecast leaves past charges unchanged. |
 | Forecasts | Draws from a shared balance, starting with the earliest-ending grant. | Tracks each grant's assigned costs and first funding gap, even when the overall balance is positive. Shows who is included and why. |
-| Review | Shows grant cards and spending alerts on one page. | Adds tabs, a **Needs attention** panel, and separate checks for report age and transaction coverage by grant. |
+| Review | Shows grant cards and spending alerts on one page. | Adds a [Monthly Review](#monthly-review) checklist with local history, a **Needs attention** panel, and checks for report age and coverage by grant. |
 | Code updates | Restart the server manually after changing Python files. | [Detects local code changes](#apply-a-code-update) and offers a restart or page reload. |
 | macOS | Starts manually in Terminal. | Adds optional [background startup at login](#start-at-login-on-macos). |
 
@@ -85,7 +85,7 @@ are fictional.*
 To explore a separate sample dataset, run `python3 demo/make_demo_data.py`,
 then `python3 dashboard.py --data demo/data --no-inbox --port 8790`.
 
-- **Views:** use the Overview, Grants, People, Forecast, Reconciliation,
+- **Views:** use the Overview, Grants, People, Forecast, Monthly Review, Reconciliation,
   Transactions, and Data & imports tabs. Switching tabs preserves in-page
   filters and edits. Links such as `/#people` and `/?pi=Holmes#forecast` open a
   view directly; reload and browser Back/Forward retain that navigation.
@@ -122,6 +122,63 @@ Forecasts require completed-month history for every selected grant, coverage
 through the previous month, no recent coverage gaps, and named personnel where
 payroll costs are present. These checks do not establish that every historical
 salary charge has an identified recipient.
+
+## Monthly Review
+
+Use **Monthly Review** (`/#monthly-review`) to prepare for a project ledger
+approval in DASH. The separate **Reconciliation** tab compares payroll totals
+across the loaded reports.
+
+1. Refresh the summary and RPT007 detail under **Data & imports**. Choose
+   **Everything** if you need to check older periods outside the top-up window.
+2. Select the same month as in DASH. The default is the last completed month.
+   July is Period 01, August is Period 02 and June is Period 12. The list
+   includes every project in the selected summary, even if excluded from a forecast.
+3. Expand a grant. Compare **Through** figures to the cumulative DASH ledger
+   and the highlighted **activity** column to that month's postings. Open a
+   category or employee to inspect transaction numbers, dates, amounts and
+   descriptions. Check **Needs attention** for retroactive charges, credits,
+   missing employee IDs and date problems. A posting can appear in several
+   groups and contributes to monthly activity only once.
+4. Compare against the supporting documents in DASH. Use **Save draft** to
+   keep notes, checklist progress or an open question for the business manager.
+   The question stays local. Resolve it and complete all five checks to
+   **Mark reviewed**.
+5. Approve in DASH. Afterwards, **Record DASH approval** saves your own
+   confirmation locally. The dashboard never submits, retrieves or verifies
+   an official approval. **Reopen review** resets the checklist and keeps
+   notes and the local activity log.
+6. **Review history** shows the last 12 completed months and saved periods.
+   **Reload review** reads the latest local files and review records. If
+   transaction details through a saved period change, even at the same net
+   total, or coverage becomes incomplete, inspect the flagged months and
+   repeat the checklist. For the selected month, the alert lists affected
+   transaction numbers. A later month's ordinary spending leaves earlier
+   reviews intact.
+
+### How to read the figures
+
+- The review uses RPT007 accounting dates (`L_ACCT_DATE` and `NL_ACCT_DATE`).
+  The charts and transaction lookup still use expenditure dates. For example,
+  June travel posted in July counts in July's **Retroactive** amount, which
+  is already included in July's expenses.
+- The opening and closing totals come from transaction history. **Current
+  budget** uses the selected summary. **Remaining** subtracts cumulative
+  spending from that budget. Historical budget revisions and commitments are
+  unavailable, so verify them in DASH.
+- A missing or conflicting accounting date leaves that charge unassigned.
+  An open month, unresolved posting dates or missing verified coverage for
+  the period blocks completion. Drafts remain available. A gap earlier in
+  the grant hides cumulative figures until full history is available.
+  Check the latest export date too. A covered period can still receive corrections.
+- Records are saved per project and month in `.monthly-reviews.json` inside
+  the active data folder. This private file contains notes, status changes,
+  transaction references and fingerprints for detecting edits. Include it in
+  local backups. Keep it out of Git and shared folders.
+
+For a fictional example, generate the demo data above, open **July 2026 ·
+Period 01** and expand the Physics Foundation grant to inspect a June travel
+charge posted in July.
 
 ## Summary reports: RPT3 or FDI
 

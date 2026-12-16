@@ -1,6 +1,7 @@
 # Financial data and saved scenarios stay local — never committed.
 data/*
 !data/README.md
+.monthly-reviews.json*
 
 # Generated demo exports (recreate with demo/make_demo_data.py)
 demo/data/

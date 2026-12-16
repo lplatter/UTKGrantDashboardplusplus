@@ -33,6 +33,7 @@
     <button type="button" role="tab" id="tab-grants" data-view="grants" aria-controls="view-grants" aria-selected="false" tabindex="-1">Grants</button>
     <button type="button" role="tab" id="tab-people" data-view="people" aria-controls="view-people" aria-selected="false" tabindex="-1">People</button>
     <button type="button" role="tab" id="tab-forecast" data-view="forecast" aria-controls="view-forecast" aria-selected="false" tabindex="-1">Forecast</button>
+    <button type="button" role="tab" id="tab-monthly-review" data-view="monthly-review" aria-controls="view-monthly-review" aria-selected="false" tabindex="-1">Monthly Review</button>
     <button type="button" role="tab" id="tab-reconciliation" data-view="reconciliation" aria-controls="view-reconciliation" aria-selected="false" tabindex="-1">Reconciliation</button>
     <button type="button" role="tab" id="tab-transactions" data-view="transactions" aria-controls="view-transactions" aria-selected="false" tabindex="-1">Transactions</button>
     <button type="button" role="tab" id="tab-imports" data-view="imports" aria-controls="view-imports" aria-selected="false" tabindex="-1">Data & imports</button>
@@ -81,6 +82,17 @@
       <div id="portfolio" class="cards"></div>
     </div>
   </section>
+  </div>
+
+  <div role="tabpanel" id="view-monthly-review" data-view="monthly-review" aria-labelledby="tab-monthly-review" tabindex="0" hidden>
+    <section id="monthly-review">
+      <h2>Monthly Review</h2>
+      <p class="hint">Review RPT007 charges by accounting month. Notes and status stay in this workspace. Complete official approval in DASH.</p>
+      <div id="review-controls"></div>
+      <p id="review-message" role="status"></p>
+      <div id="review-grants"></div>
+      <div id="review-history"></div>
+    </section>
   </div>
 
   <div role="tabpanel" id="view-reconciliation" data-view="reconciliation" aria-labelledby="tab-reconciliation" tabindex="0" hidden>
@@ -158,7 +170,7 @@
     });
   }
 
-  for (const name of ['evidence', 'payroll', 'forecast', 'health', 'summary', 'tabs', 'updates', 'app']) {
+  for (const name of ['evidence', 'payroll', 'forecast', 'health', 'summary', 'tabs', 'monthly-review', 'updates', 'app']) {
     if (await loadScript(name) || await loadScript(name)) continue;
     document.querySelector('#data-status').textContent = 'Dashboard startup interrupted';
     const panel = document.querySelector('#error-panel');

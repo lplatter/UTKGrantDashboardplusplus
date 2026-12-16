@@ -51,6 +51,7 @@ import spn_reports
 import rpt3
 import detail_import
 import dashboard_updates
+import monthly_review
 import payroll
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -274,6 +275,15 @@ def _first_desc(row, cols):
     return ""
 
 
+def _merge_posting(target, incoming, conflict=False):
+    """Combine duplicate evidence without changing expenditure-based identities."""
+    current = target.get("accountingDate")
+    if conflict or (incoming and current and incoming != current):
+        target.update(accountingDate=None, accountingConflict=True)
+    elif incoming and not target.get("accountingConflict"):
+        target["accountingDate"] = incoming
+
+
 def parse_detail(path, labor, nonlabor, meta):
     """Parse an RPT_GMS_007 'Sponsored Project Detail Report' export.
 
@@ -295,6 +305,7 @@ def parse_detail(path, labor, nonlabor, meta):
         l_desc_cols = _desc_columns(reader.fieldnames, "L_")
         nl_desc_cols = _desc_columns(reader.fieldnames, "NL_")
         nl_vend_cols = _cols_with(reader.fieldnames, "NL_", ("VEND",))
+        accounting_dates = {}
         run_dates = {}  # parse repeated RUN_DATE strings once per file
         for r in reader:
             proj = (r.get("PROJ_NUMBER") or "").strip()
@@ -357,6 +368,10 @@ def parse_detail(path, labor, nonlabor, meta):
                     name = (r.get('L_PER_NAME') or '').strip()
                     if name and name not in labor[key]['personAliases']:
                         labor[key]['personAliases'].append(name)
+                raw = r.get("L_ACCT_DATE")
+                if raw not in accounting_dates:
+                    accounting_dates[raw] = fdate(raw)
+                _merge_posting(labor[key], accounting_dates[raw])
 
             # non-labor side of the row
             nl_trx = (r.get("NL_TRX_NUM") or "").strip()
@@ -386,6 +401,10 @@ def parse_detail(path, labor, nonlabor, meta):
                         "amount": nl_amt or 0.0,
                         "amountExact": str(rpt3.amount(str(r.get('NL_EXP_COST') or '0').replace(',', '').replace('$', '').strip(), 'NL_EXP_COST')),
                     }
+                raw = r.get("NL_ACCT_DATE")
+                if raw not in accounting_dates:
+                    accounting_dates[raw] = fdate(raw)
+                _merge_posting(nonlabor[key], accounting_dates[raw])
 
 
 # ---------------------------------------------------------------------------
@@ -849,9 +868,13 @@ def _build_payload_uncached(data_dir, root=None):
                     if key not in labor:
                         labor[key] = dict(t, personAliases=list(t.get('personAliases', [])))
                     else:
+                        _merge_posting(labor[key], t.get("accountingDate"), t.get("accountingConflict"))
                         labor[key]['personAliases'] = sorted(set(labor[key]['personAliases']) | set(t.get('personAliases', [])))
                 for key, t in entry["nonlabor"].items():
-                    nonlabor.setdefault(key, t)
+                    if key not in nonlabor:
+                        nonlabor[key] = dict(t)
+                    else:
+                        _merge_posting(nonlabor[key], t.get("accountingDate"), t.get("accountingConflict"))
                 _merge_meta(meta, entry["meta"])
         PROGRESS.stage("analyzing")
         return _analyze(data_dir, root, today_iso, this_month, files_info, dash_files,
@@ -1651,6 +1674,13 @@ def make_handler(root_dir, inbox_dir=None, updates=None):
                         report_links_response(query, self._data_dir(query), root_dir)))
                 except Exception as exc:
                     self._send(400, json.dumps({"error": str(exc)}))
+            elif path == "/api/monthly-review":
+                try:
+                    folder = self._data_dir(query)
+                    result = monthly_review.view(folder, _ensure_cache(folder, root_dir), _one(query, "month"))
+                    self._send(200, json.dumps(result))
+                except Exception as exc:
+                    self._send(400, json.dumps({"error": str(exc)}))
             elif path == "/api/charges":
                 try:
                     self._send(200, json.dumps(
@@ -1717,7 +1747,7 @@ def make_handler(root_dir, inbox_dir=None, updates=None):
                     self.close_connection = True
                     self._send(400, json.dumps({'error': str(exc)}))
                 return
-            if path not in ("/api/config", "/api/import", "/api/profiles",
+            if path not in ("/api/monthly-review", "/api/config", "/api/import", "/api/profiles",
                             "/api/summary-import", "/api/summary-refresh", "/api/summary-source"):
                 self._send(404, json.dumps({"error": "not found"}))
                 return
@@ -1732,6 +1762,10 @@ def make_handler(root_dir, inbox_dir=None, updates=None):
                     self._send(200, json.dumps({"ok": True, "name": created}))
                     return
                 data_dir = self._data_dir(query)
+                if path == "/api/monthly-review":
+                    result = monthly_review.save(data_dir, _ensure_cache(data_dir, root_dir), body)
+                    self._send(200, json.dumps(result))
+                    return
                 if path == "/api/summary-import":
                     pi = summary_principal(data_dir, body.get("principal"))
                     snapshot = rpt3.parse_text(body.get("csv"), pi,

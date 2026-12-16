@@ -27,8 +27,8 @@ class Navigation(unittest.TestCase):
     def test_views_keyboard_history_and_retained_form_state(self):
         markup = Tabs()
         markup.feed((ROOT / 'static/index.html').read_text())
-        self.assertEqual(len(markup.buttons), 7)
-        self.assertEqual(len(markup.panels), 7)
+        self.assertEqual(len(markup.buttons), 8)
+        self.assertEqual(len(markup.panels), 8)
         for button in markup.buttons:
             panel = next(p for p in markup.panels if p['id'] == button['aria-controls'])
             self.assertEqual(panel['aria-labelledby'], button['id'])
@@ -65,6 +65,7 @@ function session(hash) {
 }
 let s = session('');
 s.tabs.defaultView(false); s.check('imports');
+s.tabs.open('monthly-review'); s.check('monthly-review');
 s.tabs.open('people'); s.check('people');
 // Switching visibility must not replace form controls, including unsaved edits.
 const panel = s.panels.find(p=>p.dataset.view==='people');
@@ -72,10 +73,10 @@ panel.salaryInput = {value:'1234'};
 s.tabs.open('forecast'); s.tabs.open('people');
 assert.equal(panel.salaryInput.value,'1234');
 s.buttons[2].events.keydown({key:'End',preventDefault(){}}); s.check('imports');
-assert(s.buttons[6].focused);
-s.buttons[6].events.keydown({key:'ArrowRight',preventDefault(){}}); s.check('overview');
+assert(s.buttons.at(-1).focused);
+s.buttons.at(-1).events.keydown({key:'ArrowRight',preventDefault(){}}); s.check('overview');
 s.buttons[0].events.keydown({key:'ArrowLeft',preventDefault(){}}); s.check('imports');
-s.buttons[6].events.keydown({key:'Home',preventDefault(){}}); s.check('overview');
+s.buttons.at(-1).events.keydown({key:'Home',preventDefault(){}}); s.check('overview');
 s.buttons[3].events.click(); s.check('forecast');
 // Back/Forward and manually edited links use the same hashchange path.
 s.location.hash='#transactions'; s.events.hashchange(); s.check('transactions');

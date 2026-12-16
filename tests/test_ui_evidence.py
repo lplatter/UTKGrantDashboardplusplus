@@ -47,6 +47,7 @@ class Element {
   append(...nodes) {this.children.push(...nodes);}
   replaceChildren(...nodes) {this.children=nodes;}
   addEventListener() {}
+  remove() {}
   get textContent() {return this.children.map(c => c.textContent ?? String(c)).join(' ');}
   set textContent(value) {this.children=[String(value)];}
 }
@@ -100,7 +101,17 @@ const bars = (node) => node ? [
   ...(node.children || []).flatMap(bars)] : [];
 result.summaryBars = bars(elements['#summary']);
 result.portfolioBars = bars(elements['#portfolio']);
-process.stdout.write(JSON.stringify(result));
+if (input.monthlyReview) {
+  context.location.hash = '#monthly-review';
+  context.fetch = async () => ({ok:true, json:async () => input.monthlyReview});
+  vm.runInContext(fs.readFileSync(root + '/static/monthly-review.js','utf8'), context);
+  vm.runInContext('MonthlyReview.refresh()', context);
+}
+setImmediate(() => {
+  result.review = elements['#review-grants']?.textContent;
+  result.reviewPeriod = elements['#review-controls']?.textContent;
+  process.stdout.write(JSON.stringify(result));
+});
 """
 
 
@@ -111,6 +122,24 @@ class EvidenceUI(unittest.TestCase):
                                  json.dumps(dict(projects=projects, **kwargs))],
                                 capture_output=True, text=True, check=True)
         return json.loads(result.stdout)
+
+    def test_monthly_review_renders_accounting_period_and_expandable_groups(self):
+        transaction = dict(kind='labor', personKey='employee:001', personId='001',
+                           category='Salary', person='Alex Example', date='2026-07-10',
+                           accountingDate='2026-08-05', amount=125)
+        grant = dict(id='SPN900001', name='Example', lastRun='2026-12-01', status='pending',
+                     total=dict(category='Total', activity=125), retro=125, record={}, issues=[],
+                     windows=[], categories=[], complete=True, transactions=[transaction], undated=[],
+                     groups={'retro': {'Salary': 125}, 'categories': {'Salary': 125},
+                             'employees': {'employee:001': 125}})
+        result = self.render([project()], monthlyReview=dict(
+            month='2026-08', grants=[grant], checks=['balances'], history={}))
+        self.assertIn('August 2026 · Period 02', result['reviewPeriod'])
+        self.assertIn('June 2026 · Period 12', result['reviewPeriod'])
+        self.assertIn('1 retroactive posting · $125.00', result['review'])
+        self.assertIn('Alex Example · ID 001', result['review'])
+        self.assertIn('Mark reviewed', result['review'])
+        self.assertNotIn('[object', result['review'])
 
     def test_download_permission_error_is_visible_in_detail_step(self):
         result = self.render([project()], inbox=dict(

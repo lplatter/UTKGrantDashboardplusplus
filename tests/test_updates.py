@@ -141,7 +141,7 @@ const context = vm.createContext({
   }
 });
 const run = code => vm.runInContext(code,context);
-run(src('summary')); run(src('updates')); run(src('app').split('/* ---------- wiring')[0]);
+run(src('summary')); run(src('monthly-review')); run(src('updates')); run(src('app').split('/* ---------- wiring')[0]);
 run('CFG={}; watchDashboardUpdates(prepareUpdate)');
 (async()=>{
   await new Promise(setImmediate);
