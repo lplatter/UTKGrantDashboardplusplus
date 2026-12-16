@@ -1,10 +1,23 @@
 # UTKGrantDashboard++
 
-A local grant dashboard based on [Tova Holmes's UTKGrantDashboard](https://github.com/trholmes/UTKGrantDashboard),
-maintained in [this fork](https://github.com/lplatter/UTKGrantDashboardplusplus).
-It combines Oracle RPT3 budget summaries with RPT007 expenditure details for
-grant balances, transaction lookup, payroll history, and planning scenarios.
-FDI Project Summary remains available as a fallback.
+UTKGrantDashboard++ builds on [Tova Holmes's UTKGrantDashboard](https://github.com/trholmes/UTKGrantDashboard),
+a local dashboard for UTK principal investigators (PIs). Both versions let you
+review grant balances, look up charges, and model staffing changes. This fork adds
+**direct Oracle RPT3 imports**, **payroll reconciliation by grant**, and
+**forecasts that show when each grant runs short**.
+
+## What changed in this fork?
+
+| Area | [Tova's original version](https://github.com/trholmes/UTKGrantDashboard/tree/5322c7d1391c617de2ba46e54e07fd639bca9845) | UTKGrantDashboard++ |
+| --- | --- | --- |
+| Reports | Uses the FDI Project Summary and RPT007 transaction details. | Validates Oracle RPT3 summaries and filters them by project PI before saving. Retains FDI and adds file selectors for summary and detail CSVs. |
+| Payroll | Groups payroll charges by name. | Matches employees by ID, flags missing IDs, and compares salary and fringe totals from the summary with RPT007 transactions for each grant. |
+| Cost history | Estimates historical fringe and indirect costs using rates. | Charts posted salary, fringe, and linked fees. Editing a forecast leaves past charges unchanged. |
+| Forecasts | Draws from a shared balance, starting with the earliest-ending grant. | Tracks each grant's assigned costs and first funding gap, even when the overall balance is positive. Shows who is included and why. |
+| Review | Shows grant cards and spending alerts on one page. | Adds tabs, a **Needs attention** panel, and separate checks for report age and transaction coverage by grant. |
+| macOS | Starts manually in Terminal. | Adds optional [background startup at login](#start-at-login-on-macos). |
+
+## Quick start
 
 [Download the ZIP](https://github.com/lplatter/UTKGrantDashboardplusplus/archive/refs/heads/main.zip)
 and extract it, or clone the repository with Git. Both use the default
@@ -14,8 +27,6 @@ and extract it, or clone the repository with Git. Both use the default
 git clone https://github.com/lplatter/UTKGrantDashboardplusplus.git
 cd UTKGrantDashboardplusplus
 ```
-
-## Quick start
 
 1. **Start the dashboard.** Python 3.9+ is required. On macOS, double-click
    `Start Dashboard.command` or [enable background startup at login](#start-at-login-on-macos).
