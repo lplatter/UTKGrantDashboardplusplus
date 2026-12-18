@@ -721,6 +721,7 @@ function forecastMembershipView(entries, ready) {
 function renderSummary() {
   renderForecast();
   renderFlags();
+  renderEmployeeCosts(DATA.projects.filter(p => p.inDashboard));
 }
 
 function renderForecast() {
@@ -918,18 +919,19 @@ function renderForecast() {
 
   // one person's monthly cost attributable to ONE award — the same rules
   // the summary uses, so card projections agree with the portfolio view
-  const personCostOn = (pid, t, m) => {
+  const personCostParts = (pid, t, m) => {
     const { person, det } = t;
-    if (person.endMonth && m > person.endMonth) return 0;
-    if (person.startMonth && m < person.startMonth) return 0;
-    const sh = ((det.support && det.support.shares) || [])
-      .find((s) => s.project === pid);
-    const pct = sh ? Math.max(0, sh.pct || 0) : 0;
-    if (pct <= 0) return 0;
-    const mm = +m.slice(5, 7);
-    const loaded = salaryAt(person, det, m) * (1 + (person.fringeRate || 0)) * pct * (1 + faOf(pid));
-    const fees = feesAt(person, m) * pct;
-    return (!det.facultySalary || (det.paidMonthNums || []).includes(mm) ? loaded : 0) + fees;
+    const share = det.support.shares.find(s => s.project === pid);
+    const pct = Math.max(0, share?.pct || 0);
+    if (!pct || (person.endMonth && m > person.endMonth) || (person.startMonth && m < person.startMonth))
+      return { payroll: 0, fees: 0 };
+    const paid = !det.facultySalary || (det.paidMonthNums || []).includes(+m.slice(5, 7));
+    const payroll = paid ? salaryAt(person, det, m) * (1 + (person.fringeRate || 0)) * pct * (1 + faOf(pid)) : 0;
+    return { payroll, fees: feesAt(person, m) * pct };
+  };
+  const personCostOn = (pid, t, m) => {
+    const { payroll, fees } = personCostParts(pid, t, m);
+    return payroll + fees;
   };
   // Each grant pays only its assigned costs. Salary planned beyond an end
   // date remains visible as unfunded; other-spending trends stop at that end.
@@ -946,7 +948,7 @@ function renderForecast() {
     const p = active.find(p => p.id === pid);
     return team.reduce((sum, t) => sum + personCostOn(pid, t, m), 0) + grantOtherCost(p, m);
   });
-  cardModel = { team, personCostOn, projectOtherTrend, selectedSet, forecast };
+  cardModel = { team, personCostOn, personCostParts, projectOtherTrend, selectedSet, forecast };
   const extraTotal = active.reduce((sum, p) => sum + ((CFG.overrides[p.id] || {}).expectedExtra || 0), 0);
   const series = forecast.series;
   const runsOut = forecast.firstGap;
@@ -1654,6 +1656,248 @@ function supportCell(person, det) {
   return cell;
 }
 
+// Employee estimates are independent of posted indirect charges and ledger totals.
+const costAmount = value => value == null ? '—' : fmtCents.format(value);
+function costTotals(rows) {
+  const totals = {};
+  for (const k of ['salary', 'fringe', 'overhead', 'payrollCost', 'tuition', 'fees']) {
+    const values = rows.filter(r => r[k] != null);
+    const incomplete = values.length < rows.length && ['overhead', 'payrollCost'].includes(k);
+    totals[k] = incomplete || !values.length ? null : chargeNet(values.map(r => ({amount:r[k]})));
+  }
+  return totals;
+}
+
+function employeeCostTable(rows, ledger = false, incurred = false) {
+  const labels = ['Salary', 'Fringe', 'F&A rate', 'Est. overhead', 'Est. payroll cost', 'Tuition', 'Student fees'];
+  const rate = new Intl.NumberFormat('en-US', {style:'percent', maximumFractionDigits:4});
+  const headings = ledger ? ['Employee'] : [incurred ? 'Incurred' : 'Posted', 'Grant'];
+  const grid = el('table', {}, el('thead', {}, el('tr', {},
+    headings.concat(labels).map((label, i) => el('th', {scope:'col', class:i >= headings.length ? 'num' : ''}, label)))));
+  const cells = r => [costAmount(r.salary), costAmount(r.fringe), r.rate == null ? '—' : rate.format(r.rate),
+    costAmount(r.overhead), costAmount(r.payrollCost), costAmount(r.tuition), costAmount(r.fees)]
+    .map((text, i) => el('td', {'data-label':labels[i], class:'num' +
+      (i === 4 ? ' cost-loaded' : i === 5 ? ' cost-separate' : '')}, text));
+  const body = el('tbody', {});
+  for (const r of rows) {
+    const grant = DATA.projects.find(p => p.id === r.project);
+    const id = ledger ? el('td', {}, r.name, el('small', {}, 'ID ' + r.employeeId)) :
+      [el('td', {}, fmtMonth(r.month)), el('td', {}, grant?.shortName || r.project,
+        grant?.shortName && grant.shortName !== r.project ? el('small', {}, r.project) : null)];
+    body.append(el('tr', {}, id, cells(r)));
+    if (r.timing?.length) {
+      const notes = r.timing.map(t => chargeNames[t.category] + ' ' + costAmount(t.amount) +
+        (t.month ? (incurred ? ' posted in ' : ' incurred in ') + fmtMonth(t.month) :
+          (incurred ? ' with unknown posting date' : ' with unknown expenditure date')));
+      body.append(el('tr', {class:'cost-note'}, el('td', {colspan:headings.length + labels.length},
+        'Included above · ' + notes.join(' · '))));
+    }
+  }
+  grid.append(body);
+  if (!ledger) grid.append(el('tfoot', {}, el('tr', {},
+    el('th', {scope:'row', colspan:2}, 'Selected charges'), cells(costTotals(rows)))));
+  return el('div', {class:'employee-cost-table'}, el('div', {class:'mr-scroll'}, grid),
+    el('p', {class:'hint'}, 'Estimated payroll cost includes salary, fringe and overhead at the current sponsor rate on salary plus fringe. '
+      + 'Tuition and student fees are separate. Posted indirect costs stay at grant level. '
+      + 'A dash means no matching charge or no applicable rate.'));
+}
+
+// Keep the three payroll components together. Education charges have their
+// own adjacent bars so the height of the payroll stack always excludes them.
+function employeeChart(rows) {
+  const months = monthRange(rows.at(-1).month, rows[0].month);
+  const grouped = new Map();
+  for (const r of rows) {
+    if (!grouped.has(r.month)) grouped.set(r.month, []);
+    grouped.get(r.month).push(r);
+  }
+  const points = months.map(m => costTotals(grouped.get(m) || []));
+  const series = [
+    ['salary', 'Salary', 1], ['fringe', 'Fringe', 2], ['overhead', 'Est. overhead', 5],
+    ['tuition', 'Tuition', 7], ['fees', 'Student fees', 3],
+  ].filter(([k]) => !['tuition','fees'].includes(k) || points.some(p => p[k] != null));
+  const panel = el('div', {class:'cost-chart'}, el('div', {class:'cost-chart-head'},
+    el('h3', {}, 'Monthly costs'), el('div', {class:'legend'}, series.map(([,name,n]) =>
+      el('span', {class:'key'}, el('span', {class:'dot', style:'background:var(--series-' + n + ')'}), name)))));
+  const svg = (tag, attrs, text) => {
+    const node = document.createElementNS('http://www.w3.org/2000/svg', tag);
+    for (const [key, val] of Object.entries(attrs)) node.setAttribute(key, val);
+    if (text != null) node.textContent = text;
+    return node;
+  };
+  const width = 760, left = 58, slot = (width - left - 10) / months.length;
+  const chart = svg('svg', {viewBox:'0 0 760 182', role:'img',
+    'aria-label':'Monthly payroll by component, with separate education charges. Exact amounts are in the table below.'});
+  const extent = (p, sign) => series.slice(0,3).reduce((sum,[k]) => sum + Math.max(0, sign * p[k]), 0);
+  const limit = sign => Math.max(0, ...points.map(p => Math.max(extent(p,sign), sign * p.fees, sign * p.tuition)));
+  const top = Math.max(1, limit(1)), bottom = -limit(-1);
+  const y = v => 154 - (v - bottom) / (top - bottom) * 141;
+  const step = niceStep((top - bottom) / 4);
+  const tickLabel = new Intl.NumberFormat('en-US', {style:'currency', currency:'USD', notation:'compact', maximumFractionDigits:1});
+  for (let v = Math.ceil(bottom / step) * step; v <= top; v += step) {
+    chart.append(svg('line', {x1:left, x2:width-10, y1:y(v), y2:y(v), class:v ? 'gridline' : 'zeroline'}),
+      svg('text', {x:left-7, y:y(v)+4, 'text-anchor':'end'}, tickLabel.format(v || 0)));
+  }
+  const tick = Math.ceil(months.length / 6);
+  const w = Math.min(42, slot * .78 / (1 + .55 * (series.length - 3)));
+  points.forEach((p, i) => {
+    const center = left + (i + .5) * slot;
+    const x = center - w * (1 + .55 * (series.length - 3)) / 2;
+    let pos = 0, neg = 0;
+    series.forEach(([k, name, n], j) => {
+      const v = p[k];
+      if (!v) return;
+      const base = j >= 3 ? 0 : v > 0 ? pos : neg;
+      const rect = svg('rect', {x:j < 3 ? x : x + w * (1.1 + .55 * (j-3)),
+        width:j < 3 ? w : w * .45, y:y(Math.max(base, base+v)), height:Math.max(.4, Math.abs(y(base)-y(base+v))),
+        fill:'var(--series-' + n + ')', 'data-series':name, 'data-value':v, 'data-month':months[i]});
+      rect.addEventListener('mousemove', e => showTip(fmtMonth(months[i]) + ' · ' + name + ' ' + costAmount(v)
+        + ' · Est. payroll ' + costAmount(p.payrollCost), e.clientX, e.clientY));
+      rect.addEventListener('mouseleave', hideTip);
+      chart.append(rect);
+      if (j < 3) { if (v > 0) pos += v; else neg += v; }
+    });
+    const last = i === months.length - 1;
+    if (last || (i % tick === 0 && months.length - 1 - i >= tick))
+      chart.append(svg('text', {x:last ? Math.min(center + 30, width-10) : center,
+        y:174, 'text-anchor':last ? 'end' : 'middle'}, fmtMonth(months[i])));
+  });
+  panel.append(chart);
+  if (rows.some(r => r.overhead == null)) panel.append(el('p', {class:'hint'},
+    'Some sponsor rates are missing. Those months show direct charges only.'));
+  return panel;
+}
+
+function employeeOutlook(key, project) {
+  const current = DATA.today.slice(0,7);
+  const months = monthRange(current, monthAdd(current, 11));
+  const panel = el('div', {class:'cost-outlook'});
+  const unavailable = reason => el('div', {class:'cost-outlook'}, el('strong', {}, 'Projected annual payroll unavailable'),
+    el('div', {}, reason), el('button', {class:'btn', onclick:() => DashboardTabs.open('forecast', true)}, 'Review forecast'));
+  const member = forecastMembership(grantFilter().selectedSet).find(entry => personKey(entry.person) === key);
+  if (!member?.eligible) return unavailable(member?.reason || 'No matching payroll plan.');
+  if (!cardModel) return unavailable('Forecast is on hold. Check the selected grants and transaction coverage.');
+  const entry = cardModel.team.find(t => personKey(t.person) === key);
+  if (!entry) return unavailable('This employee is outside the selected scenario.');
+  const allShares = entry.det.support.shares.filter(s => s.pct > 0);
+  const shares = allShares.filter(s => !project || s.project === project);
+  if (!shares.length) return unavailable('No planned support on this grant.');
+  const included = shares.filter(s => cardModel.selectedSet.has(s.project));
+  if (!included.length) return unavailable('This grant is outside the selected scenario.');
+  const sum = allShares.reduce((v,s) => v + s.pct, 0);
+  if (sum > 1.00001 || new Set(allShares.map(s => s.project)).size !== allShares.length)
+    return unavailable('Review duplicate grants or support shares over 100% in Planning assumptions.');
+  let payroll = 0, fees = 0;
+  const support = el('div', {class:'cost-coverage'});
+  for (const s of included) {
+    const g = DATA.projects.find(p => p.id === s.project);
+    const plan = cardModel.forecast.byProject[s.project];
+    for (const m of months) {
+      const part = cardModel.personCostParts(s.project, entry, m);
+      payroll += part.payroll;
+      fees += part.fees;
+    }
+    // Use the shared grant trajectory, including everyone and other costs.
+    // A gap month isn't fully funded, even if the balance covers part of it.
+    const start = entry.person.startMonth > current ? entry.person.startMonth : current;
+    const through = [plan.end, entry.person.endMonth, plan.firstGap && monthAdd(plan.firstGap,-1)]
+      .filter(Boolean).sort()[0];
+    const reason = plan.firstGap && through < plan.end && (!entry.person.endMonth || plan.firstGap <= entry.person.endMonth)
+      ? 'grant gap in ' + fmtMonth(plan.firstGap) : through === plan.end ? 'planned grant end' : 'planned appointment end';
+    support.append(el('div', {}, el('b', {}, g.shortName + ' · ' + fmtPct(s.pct)), ' · ',
+      through < start ? 'No full month covered' : 'Est. coverage through ' + fmtMonth(through), ' (' + reason + ')'));
+    if (CFG.overrides[g.id]?.faRate == null && g.faRate == null)
+      support.append(el('div', {class:'hint'}, 'Forecast assumes 0% overhead because the grant rate is missing.'));
+  }
+  panel.append(el('div', {}, 'Projected annual payroll', el('strong', {}, costAmount(payroll)),
+    fmtMonth(current) + ' – ' + fmtMonth(months.at(-1))), support);
+  const fraction = included.reduce((v,s) => v + s.pct, 0);
+  if (fraction < .99999) support.append(el('div', {}, 'Includes ' + fmtPct(fraction) + ' of planned support.'));
+  const fringe = new Intl.NumberFormat('en-US', {style:'percent', maximumFractionDigits:2});
+  support.append(el('div', {class:'hint'}, 'Plan · ' + costAmount(entry.person.monthlySalary) + '/mo base salary · '
+    + fringe.format(entry.person.fringeRate || 0) + ' fringe · ' + costAmount(fees) + ' separate fee allowance.'),
+    el('div', {class:'hint'}, 'Annual payroll includes unfunded months. Coverage reflects all planned grant costs.'));
+  const health = GrantHealth.freshness(DATA);
+  if ([health.summary, ...health.details.filter(d => cardModel.selectedSet.has(d.project))].some(d => d.status !== 'Recent'))
+    support.append(el('div', {class:'identity-warning'}, 'Review forecast input dates in Data & imports.'));
+  return panel;
+}
+
+let costPerson = '', costProject = '', costYear = '', costIncurred = false;
+function renderEmployeeCosts(grants) {
+  const box = $('#employee-costs');
+  if (!box) return;
+  const costs = g => costIncurred ? g.employeeCosts?.incurred : g.employeeCosts;
+  const history = grants.flatMap(p => [...(p.employeeCosts?.rows || []), ...(p.employeeCosts?.incurred?.rows || [])]);
+  box.replaceChildren(el('h2', {}, 'Cost by person'));
+  if (!history.length) {
+    box.append(el('p', {class:'hint'}, 'Import RPT007 charges with employee IDs and dates to see monthly costs.'));
+    return;
+  }
+  const byPerson = new Map(history.map(r => [r.personKey, r.name + ' · ID ' + r.employeeId]));
+  const people = [...byPerson].sort((a,b) => a[1].localeCompare(b[1]));
+  if (!byPerson.has(costPerson)) costPerson = people[0][0];
+  const personal = history.filter(r => r.personKey === costPerson);
+  const person = CFG.people.find(p => personKey(p) === costPerson);
+  const shares = person ? supportShares(person, detectedPerson(person)) : [];
+  const projects = grants.filter(g => personal.some(r => r.project === g.id) || shares.some(s => s.project === g.id));
+  if (!projects.some(p => p.id === costProject)) costProject = '';
+  const scope = projects.filter(g => !costProject || g.id === costProject);
+  // Keep the selected year even if all matching charges move across New Year.
+  const years = [...new Set(personal.filter(r => !costProject || r.project === costProject)
+    .map(r => r.month.slice(0,4)))].sort().reverse();
+  if (!years.includes(costYear)) costYear = '';
+  const rows = scope.flatMap(g => costs(g)?.rows || [])
+    .filter(r => r.personKey === costPerson && r.month.startsWith(costYear))
+    .sort((a,b) => b.month.localeCompare(a.month) || a.project.localeCompare(b.project));
+  const picker = (label, options, value, change) => el('label', {}, label,
+    el('select', {class:'btn', onchange:event => {
+      change(event.target.value);
+      renderEmployeeCosts(grants);
+      box.querySelector('select[aria-label="' + label + '"]').focus({preventScroll:true});
+    }, 'aria-label':label}, options.map(([id,text]) => el('option', {value:id, selected:id === value}, text))));
+  const toggle = (text, incurred) => el('button', {class:'btn', 'aria-pressed':String(costIncurred === incurred),
+    onclick:() => {
+      costIncurred = incurred;
+      renderEmployeeCosts(grants);
+      box.querySelector('[aria-pressed="true"]').focus({preventScroll:true});
+    }}, text);
+  box.append(el('div', {class:'cost-pickers'},
+    picker('Employee', people, costPerson, v => { costPerson = v; costProject = ''; }),
+    picker('Grant', [['','All grants'], ...projects.map(p => [p.id, p.shortName + ' · ' + p.id])],
+      costProject, v => { costProject = v; }),
+    picker('Year', [['','All years'], ...years.map(y => [y,y])], costYear, v => { costYear = v; }),
+    el('div', {class:'cost-basis', role:'group', 'aria-label':'Group costs by month'},
+      toggle('Posted', false), toggle('Incurred', true))));
+  const totals = costTotals(rows);
+  const latest = rows.find(r => r.salary || r.fringe)?.month;
+  const recent = costTotals(rows.filter(r => r.month === latest));
+  const metric = (label, amount, context) => el('div', {}, label, el('strong', {}, costAmount(amount)), context);
+  box.append(el('div', {class:'cost-metrics', 'aria-live':'polite'},
+    metric('Latest est. payroll', recent.payrollCost, latest ? fmtMonth(latest) : 'No payroll'),
+    metric('Total est. payroll', totals.payrollCost, costYear || 'All years'),
+    metric('Tuition', totals.tuition, costYear || 'All years'),
+    metric('Student fees', totals.fees, costYear || 'All years')));
+  if (rows.length && scope.length > 1) {
+    const sources = scope.map(g => {
+      const part = rows.filter(r => r.project === g.id);
+      return part.length ? g.shortName + ' ' + costAmount(costTotals(part).payrollCost) : null;
+    }).filter(Boolean);
+    box.append(el('p', {class:'hint'}, 'Estimated payroll by grant · ' + sources.join(' · ')));
+  }
+  box.append(employeeOutlook(costPerson, costProject),
+    el('p', {class:'hint'}, costIncurred ? 'Incurred uses the expenditure date, even when a charge posted later.'
+      : 'Posted uses the accounting date, matching Ledger Reconciliation.'));
+  if (rows.length) box.append(employeeChart(rows), employeeCostTable(rows, false, costIncurred));
+  else box.append(el('p', {}, 'No matching charges for these dates. Check the other date basis or history filter.'));
+  const count = k => scope.reduce((n,p) => n + (costs(p)?.[k] || 0), 0);
+  const unassigned = count('unassigned'), undated = count('undated');
+  const missing = [unassigned && unassigned + ' without an employee ID',
+    undated && undated + ' without a usable ' + (costIncurred ? 'expenditure' : 'accounting') + ' date'].filter(Boolean);
+  if (missing.length) box.append(el('p', {class:'hint'}, 'Excluded across the selected grants (all people and years) · ' +
+    missing.join(' · ')));
+}
+
 function renderPeople() {
   const box = $('#people');
   $('#people-editing-help').hidden = !CFG.people.length;
@@ -1671,12 +1915,9 @@ function renderPeople() {
       'Import payroll details to populate this table, or add a person manually for a planning scenario.'));
     return;
   }
-  const tbl = el('table', { class: 'people' },
-    el('tr', {},
-      el('th', {}, 'Name'), el('th', { class: 'num' }, 'Salary ($/mo)'),
-      el('th', { class: 'num' }, 'Fringe (%)'), el('th', { class: 'num' }, 'Fees ($/yr)'),
-      el('th', {}, 'Expected end'), el('th', {}, 'Pay change'),
-      el('th', {}, 'Support (grant · % of salary)')));
+  const columns = ['Name', 'Salary ($/mo)', 'Fringe (%)', 'Fees ($/yr)', 'Expected end', 'Pay change', 'Support (grant · % of salary)'];
+  const tbl = el('table', { class: 'people' }, el('tr', {}, columns.map((label,i) =>
+    el('th', {scope:'col', class:i > 0 && i < 4 ? 'num' : ''}, label))));
 
   const filter = grantFilter();
   const onSelected = (person, det) =>
@@ -1693,7 +1934,7 @@ function renderPeople() {
         save(); renderSummary(); renderPortfolio();
       },
     });
-    tbl.append(el('tr', {
+    const row = el('tr', {
       class: grayedOut ? 'filtered-out' : '',
       title: grayedOut ? 'not supported by any selected award' : '',
     },
@@ -1757,7 +1998,9 @@ function renderPeople() {
             save(); renderSummary(); renderPortfolio();
           },
         })),
-      supportCell(person, det)));
+      supportCell(person, det));
+    Array.from(row.children).forEach((cell,i) => cell.setAttribute('data-label', columns[i]));
+    tbl.append(row);
   }
   const esc = CFG.escalation;
   const escIn = (key, title) => amountInput({
@@ -2114,7 +2357,7 @@ function renderCharges() {
     el('label', { class: 'check' }, 'filter ',
       el('input', {
         type: 'search', class: 'charges-filter',
-        placeholder: 'type, person, trx #…', value: chargesText,
+        placeholder: 'salary, person, trx #…', value: chargesText,
         oninput: (e) => { chargesText = e.target.value; chargesShowAll = false; renderChargesResults(); },
       }))));
   card.append(el('div', { id: 'charges-results' }));
@@ -2157,8 +2400,85 @@ async function refreshCharges() {
   renderChargesResults();
 }
 
+const chargeNames = {
+  salary: 'Salary', fringe: 'Fringe benefits', fees: 'Student fees', tuition: 'Tuition', labor: 'Other payroll',
+};
+
+function chargeName(c) {
+  return chargeNames[c.chargeKind] || c.category || c.type || 'Uncategorized';
+}
+
+// Some fringe amounts have fractional cents. Add the exported decimals first,
+// then round once, including when the user filters out individual rows.
+function chargeNet(rows) {
+  let sum = 0n, scale = 2;
+  for (const row of rows) {
+    if (row.amount === 0) continue;
+    const [digits, exponent = '0'] = String(row.amountExact ?? row.amount).toLowerCase().split('e');
+    const places = (digits.split('.')[1] || '').length - Number(exponent);
+    if (places > scale) {
+      sum *= 10n ** BigInt(places - scale);
+      scale = places;
+    }
+    sum += BigInt(digits.replace('.', '')) * 10n ** BigInt(scale - places);
+  }
+  const unit = 10n ** BigInt(scale - 2);
+  const cents = ((sum < 0n ? -sum : sum) + unit / 2n) / unit;
+  return Number(sum < 0n ? -cents : cents) / 100;
+}
+
+function chargeSummary(charges, {ledger = false, multi = false} = {}) {
+  const groups = new Map();
+  for (const c of charges) {
+    const purpose = chargeName(c);
+    const personal = !!chargeNames[c.chargeKind];
+    const identity = personal ? c.personKey : null;
+    const undated = !ledger && !c.date;
+    const key = JSON.stringify([c.project, c.chargeKind, purpose, identity, undated]);
+    if (!groups.has(key)) groups.set(key, {purpose, personal, undated, items: []});
+    groups.get(key).items.push(c);
+  }
+  const purposes = Object.keys(chargeNames);
+  const ordered = [...groups.values()].sort((a,b) => {
+    const x = a.items[0], y = b.items[0];
+    return Number(a.undated) - Number(b.undated) || (x.project || '').localeCompare(y.project || '')
+      || Number(b.personal) - Number(a.personal)
+      || (a.personal && (x.person || '').localeCompare(y.person || ''))
+      || (a.personal && (x.personKey || '').localeCompare(y.personKey || ''))
+      || (a.personal && purposes.indexOf(x.chargeKind) - purposes.indexOf(y.chargeKind))
+      || a.purpose.localeCompare(b.purpose);
+  });
+  const block = el('div', {class:'charge-summary'}, el('h3', {}, 'Charges by purpose'),
+    el('p', {class:'hint'}, ledger ? 'Net amounts posted this month. Expand a total to see the original charges.'
+      : 'Net amounts for the selected expenditure dates and filter. Undated charges appear separately.'));
+  for (const {purpose, personal, undated, items} of ordered) {
+    const first = items[0];
+    const name = personal && items.find(t => t.person)?.person;
+    const label = name ? purpose + ' for ' + name : purpose;
+    const count = items.length, credits = items.filter(t => t.amount < 0).length;
+    const meta = [multi && first.project, undated && 'Undated',
+      personal && (first.personId ? 'ID ' + first.personId : name ? 'Unverified name · no ID' : 'Unattributed'),
+      count + (count === 1 ? ' line' : ' lines'),
+      credits && (credits + (credits === 1 ? ' credit' : ' credits'))].filter(Boolean);
+    const group = el('details', {}, el('summary', {},
+      el('strong', {}, label), el('span', {}, meta.join(' · ')), el('b', {}, fmtCents.format(chargeNet(items)))));
+    group.addEventListener('toggle', () => {
+      if (!group.open || group.childElementCount > 1) return;
+      group.append(el('div', {class:'mr-scroll'}, el('table', {},
+        el('thead', {}, el('tr', {}, (ledger ? ['Posted', 'Incurred'] : ['Incurred'])
+          .concat(['Transaction', 'Expense', 'Amount']).map(h => el('th', {scope:'col'}, h)))),
+        el('tbody', {}, items.map(t => el('tr', {},
+          ledger ? el('td', {}, t.accountingDate) : null, el('td', {}, t.date || 'Undated'),
+          el('td', {}, t.trx || '—'), el('td', {}, [t.type, t.person, t.vendor, t.desc].filter(Boolean).join(' · ')),
+          el('td', {class:'num'}, fmtCents.format(t.amount))))))));
+    });
+    block.append(group);
+  }
+  return block;
+}
+
 function chargeMatches(c, q) {
-  const hay = `${c.project} ${c.date || ''} ${c.category} ${c.type} ${c.person} ${c.personId || ''} `
+  const hay = `${chargeName(c)}${c.person ? ' for ' + c.person : ''} ${c.project} ${c.date || ''} ${c.category} ${c.type} ${c.person} ${c.personId || ''} `
     + `${c.trx} ${c.desc || ''} ${c.vendor || ''} ${c.amount}`;
   return q.split(/\s+/).every((w) => !w || hay.toLowerCase().includes(w));
 }
@@ -2215,7 +2535,8 @@ function renderChargesResults() {
     return;
   }
 
-  const total = charges.reduce((a, c) => a + c.amount, 0);
+  const total = chargeNet(charges);
+  const undatedCount = charges.filter(c => !c.date).length;
   const credits = charges.filter((c) => c.amount < 0);
   out.append(el('div', { class: 'charges-headline' },
     el('b', {}, `${charges.length} charge${charges.length === 1 ? '' : 's'}`),
@@ -2223,11 +2544,13 @@ function renderChargesResults() {
     q ? ` · filtered from ${CHARGES.count}` : '',
     credits.length
       ? ` · includes ${credits.length} credit${credits.length === 1 ? '' : 's'} `
-        + `(${fmtCents.format(credits.reduce((a, c) => a + c.amount, 0))})`
+        + `(${fmtCents.format(chargeNet(credits))})`
       : '',
-    CHARGES.undated
-      ? ` · ${CHARGES.undated} line${CHARGES.undated === 1 ? '' : 's'} with no date (always shown)`
+    undatedCount
+      ? ` · ${undatedCount} line${undatedCount === 1 ? '' : 's'} with no date (always shown)`
       : ''));
+
+  out.append(chargeSummary(charges, {multi}));
 
   // ---- month-by-type grid: rows are category → type (per person for
   // payroll), columns are every month of the window — gaps stay visible ----

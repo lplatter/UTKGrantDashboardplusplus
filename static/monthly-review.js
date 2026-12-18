@@ -21,6 +21,58 @@ const MonthlyReview = (() => {
   const btn = (text, onclick, primary = false) =>
     el('button', {type: 'button', class: 'btn' + (primary ? ' primary' : ''), onclick}, text);
 
+  function approvalUrl(value) {
+    let url;
+    try { url = new URL(value); } catch { return null; }
+    if (url.protocol !== 'https:' || url.username || url.password || url.port ||
+        !/(^|\.)(oraclecloud\.com|oraclecloudapps\.com|tennessee\.edu|utk\.edu)$/.test(url.hostname)) return null;
+    // Accept a reusable application bookmark, never a sign-in callback.
+    if (/(?:[?&#;]|^)(?:code|state|[\w-]*token|session(?:id)?|jsessionid|samlresponse|ticket)=/i.test(url.href)) return null;
+    return url.href;
+  }
+
+  function initApprovalLink() {
+    const root = $('#dash-approval');
+    const key = 'ledger-approval:' + PI;
+    let href = null;
+    try { href = approvalUrl(localStorage.getItem(key)); } catch { /* Storage may be disabled. */ }
+
+    function display() {
+      const open = href && el('a', {class:'btn primary', href, target:'_blank',
+        rel:'noopener noreferrer', title:'Open Ledger Reconciliation and Approval in a new tab'},
+        'Open DASH approval ↗');
+      root.replaceChildren(...(open ? [open] : []), btn(href ? 'Edit link' : 'Set DASH approval link', edit));
+    }
+
+    function edit() {
+      const input = el('input', {class:'btn', type:'url', required:true, value:href || '',
+        'aria-label':'DASH approval URL', placeholder:'https://…', autocomplete:'off'});
+      const error = el('p', {role:'alert'});
+      function store(value) {
+        try {
+          if (value) localStorage.setItem(key, value);
+          else localStorage.removeItem(key);
+        } catch {
+          error.textContent = 'Allow browser storage to save or remove this link.';
+          return;
+        }
+        href = value;
+        display();
+        root.firstElementChild.focus();
+      }
+      root.replaceChildren(el('form', {onsubmit:event => {
+        event.preventDefault();
+        const url = approvalUrl(input.value);
+        if (url) store(url);
+        else error.textContent = 'Use the HTTPS address of the Oracle or UT approval page without sign-in codes or tokens.';
+      }}, el('p', {}, 'Paste the address of Ledger Reconciliation and Approval in DASH after signing in. The link stays in this browser for this workspace.'),
+      input, el('button', {class:'btn primary', type:'submit'}, 'Save link'),
+      btn('Cancel', display), href ? btn('Remove link', () => store(null)) : null, error));
+      input.focus();
+    }
+    display();
+  }
+
   function period(m) {
     const number = (+m.slice(5) + 5) % 12 + 1;
     const name = new Date(m + '-01T12:00:00').toLocaleDateString('en-US', {month:'long', year:'numeric'});
@@ -86,6 +138,7 @@ const MonthlyReview = (() => {
     const unidentified = all.filter(t => t.kind === 'labor' && !t.personId);
     const credits = all.filter(t => t.amount < 0);
     const block = el('div', {class:'mr-activity'});
+    if (all.length) block.append(chargeSummary(all, {ledger:true}));
     if (late.length || unknown.length || unidentified.length || credits.length || g.undated.length) {
       block.append(el('h3', {}, 'Needs attention'),
         el('p', {class:'hint'}, 'Groups may overlap. Retroactive charges were incurred in earlier months and are included in monthly activity.'));
@@ -102,7 +155,7 @@ const MonthlyReview = (() => {
     if (all.length) {
       const labor = all.filter(t => t.kind === 'labor');
       block.append(...grouped(all, g.groups.categories));
-      if (labor.length) block.append(el('h3', {}, 'Payroll by employee'), ...grouped(labor, g.groups.employees, true));
+      if (labor.length) block.append(el('h3', {}, 'Payroll by employee including fringe'), ...grouped(labor, g.groups.employees, true));
     } else block.append(el('p', {class:'hint'}, g.issues.length ?
       'No postings available for this period. Check coverage.' : 'No postings in the loaded period.'));
     return block;
@@ -211,7 +264,10 @@ const MonthlyReview = (() => {
       g.issues.map(issue => el('div', {}, issue)),
       el('div', {}, 'Cumulative figures require continuous detail from the project start through month-end.'),
       btn('Check data & imports', () => DashboardTabs.open('imports', true))));
-    content.append(budget(g, month), el('div', {class:'mr-columns'}, activity(g, month), editor(g, card)));
+    content.append(budget(g, month));
+    if (g.employeeCosts?.length) content.append(el('h3', {}, 'Cost by person · ' + fmtMonth(month)),
+      employeeCostTable(g.employeeCosts, true));
+    content.append(el('div', {class:'mr-columns'}, activity(g, month), editor(g, card)));
     card.append(content);
     return card;
   }
@@ -309,6 +365,7 @@ const MonthlyReview = (() => {
   }
 
   function init() {
+    initApprovalLink();
     window.addEventListener('hashchange', show);
     window.addEventListener('beforeunload', event => {
       if (pending()) { event.preventDefault(); event.returnValue = true; }

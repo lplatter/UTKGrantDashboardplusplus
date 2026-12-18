@@ -92,6 +92,82 @@ class Payroll(unittest.TestCase):
         self.assertEqual(payroll.kind(transaction(category='Fringe Benefits', type='Dental')), 'fringe')
         self.assertIsNone(payroll.kind(transaction(category='', type='Retirement Contribution')))
 
+    def test_charge_categories_distinguish_payroll_from_unrelated_fees(self):
+        rows, _ = payroll.identify([
+            transaction(), transaction(category='Fringe Benefits'),
+            transaction(category='Unknown', type='Adjustment'),
+            transaction(kind='nonlabor', type='Student Fees', category='Other Direct Costs'),
+            transaction(kind='nonlabor', type='Conference Fee', category='Travel')])
+        self.assertEqual([t['chargeKind'] for t in rows],
+                         ['salary', 'fringe', 'labor', 'fees', 'expense'])
+
+    def test_timing_preserves_cents_across_years_and_nets_reversals(self):
+        rows, ids = payroll.identify([
+            transaction(amount='40.01', date='2025-12-01', accountingDate='2026-02-03'),
+            transaction(amount='40.01', date='2026-02-01', accountingDate='2026-02-03'),
+            transaction(amount='10', date='2026-01-01', accountingDate='2026-02-02'),
+            transaction(amount='-10', date='2026-01-01', accountingDate='2026-02-02'),
+            transaction(amount='-0.015', category='Fringe Benefits', accountingDate='2026-02-03',
+                        date='2025-12-31'),
+        ])
+        result = payroll.employee_costs(rows, ids, {'SPN900001': .53})['SPN900001']
+        posted, = result['rows']
+        dec, jan, feb = result['incurred']['rows']
+        self.assertEqual([r['month'] for r in (dec, jan, feb)], ['2025-12','2026-01','2026-02'])
+        self.assertEqual(posted['month'], '2026-02')
+        self.assertEqual({t['month'] for t in posted['timing']}, {'2025-12'})
+        self.assertEqual(dec['timing'][1], dict(category='salary', month='2026-02', amount=40.01))
+        self.assertEqual(jan['timing'], [])
+        self.assertEqual(jan['payrollCost'], 0)
+        self.assertEqual(posted['fringe'], -.02)
+        for field in ['salary', 'fringe', 'overhead', 'payrollCost']:
+            self.assertAlmostEqual(posted[field], sum(r[field] for r in (dec, jan, feb)))
+
+    def test_unavailable_dates_exclude_only_the_affected_basis(self):
+        rows, ids = payroll.identify([
+            transaction(amount='40', date=None, accountingDate='2026-01-21'),
+            transaction(amount='20', accountingDate=None),
+            transaction(amount='9', employee='', accountingDate=None),
+        ])
+        result = payroll.employee_costs(rows, ids, {'SPN900001': None})['SPN900001']
+        for view, salary in [(result, 40), (result['incurred'], 20)]:
+            self.assertEqual((view['undated'], view['unassigned']), (1, 1))
+            row, = view['rows']
+            self.assertEqual(row['salary'], salary)
+            self.assertEqual(row['timing'][0]['month'], '')
+            self.assertIsNone(row['payrollCost'])
+
+    def test_employee_costs_use_accounting_month_id_and_grant_rate(self):
+        rows, ids = payroll.identify([
+            transaction(amount='100'), transaction(amount='-10', name='Alex Old'),
+            transaction(amount='10.005', category='Fringe Benefits'),
+            transaction(amount='60', kind='nonlabor', category='Other Direct Costs', type='Tuition'),
+            transaction(amount='75', kind='nonlabor', category='Other Direct Costs', type='Student Fees'),
+            transaction(amount='350', kind='nonlabor', category='Indirect Costs', type='Indirect Cost'),
+            transaction(employee='002', amount='20'),
+            transaction(employee='', amount='80'),
+            transaction(amount='1000', project='SPN900002'),
+            transaction(amount='5', project='SPN900003'),
+            transaction(amount='90', project='SPN900004'),
+            transaction(amount='100', accountingDate=None),
+        ])
+        for row in rows:
+            row.setdefault('accountingDate', '2026-12-01')
+        result = payroll.employee_costs(rows, ids, {'SPN900001': .53, 'SPN900002': 0, 'SPN900003': None})
+        a = result['SPN900001']
+        self.assertEqual((a['unassigned'], a['undated']), (1, 1))
+        first, second = a['rows']
+        self.assertEqual(first['month'], '2026-12')
+        self.assertEqual((first['salary'], first['fringe']), (90, 10.01))
+        self.assertEqual((first['overhead'], first['payrollCost']), (53, 153.01))
+        self.assertEqual((first['tuition'], first['fees']), (60, 75))
+        self.assertEqual(second['payrollCost'], 30.60)
+        self.assertIsNone(second['tuition'])
+        self.assertEqual(result['SPN900002']['rows'][0]['payrollCost'], 1000)
+        self.assertIsNone(result['SPN900003']['rows'][0]['overhead'])
+        self.assertIsNone(result['SPN900003']['rows'][0]['payrollCost'])
+        self.assertNotIn('SPN900004', result)
+
     def test_posted_costs_use_exact_employee_charges_not_rates_or_names(self):
         rows, _ = payroll.identify([
             transaction(amount='100.50'), transaction(amount='-20'),

@@ -76,6 +76,19 @@ class MonthlyReview(unittest.TestCase):
         self.assertEqual(self.entry()['payload']['projects'][0]['monthly']['2024-07'], 12)
         self.assertFalse((self.folder / review.FILE).exists())
 
+    def test_cost_estimate_has_no_effect_on_ledger_totals_or_review_status(self):
+        original = self.save()
+        self.assertIsNone(original['employeeCosts'][0]['overhead'])
+        self.rows = [dict(r, SPONSOR_FA_RATE='0.50', AUDIT_FA_RATE='0.55') for r in self.rows]
+        self.export(self.rows)
+        report = self.grant()
+        self.assertEqual(report['status'], 'reviewed')
+        self.assertEqual(report['total'], original['total'])
+        self.assertEqual(report['employeeCosts'][0]['overhead'], 6)
+        self.assertEqual(report['employeeCosts'][0]['payrollCost'], 18)
+        self.assertEqual(report['employeeCosts'][0]['month'], '2024-08')
+        self.assertEqual(self.grant('2024-07')['employeeCosts'], [])
+
     def test_missing_or_conflicting_dates_do_not_move_or_double_count_spending(self):
         self.export([dict(self.rows[1], L_ACCT_DATE='2024-07-31')], 'overlap.csv')
         g = self.grant()

@@ -327,6 +327,8 @@ def parse_detail(path, labor, nonlabor, meta):
             m["start"] = m["start"] or fdate(r.get("PROJ_START"))
             m["end"] = m["end"] or fdate(r.get("PROJ_END"))
             fa = fnum(r.get("SPONSOR_FA_RATE"))
+            if fa is not None:
+                m.setdefault("sponsorRates", set()).add(fa)
             if fa is None:
                 fa = fnum(r.get("AUDIT_FA_RATE"))
             if fa is not None:
@@ -805,6 +807,7 @@ def _merge_meta(into, other):
         m["end"] = m["end"] or src["end"]
         if src["faRate"] is not None:
             m["faRate"] = src["faRate"]
+        m.setdefault("sponsorRates", set()).update(src.get("sponsorRates", ()))
         m["windows"] |= src["windows"]
 
 
@@ -951,6 +954,7 @@ def _analyze(data_dir, root, today_iso, this_month, files_info, dash_files,
             latest_by_project[t["project"]] = t["date"]
 
     projects = []
+    payroll_rates = {}
     all_ids = sorted(set(dash_by_project) | set(meta))
     for pid in all_ids:
         rows = dash_by_project.get(pid, [])
@@ -970,9 +974,13 @@ def _analyze(data_dir, root, today_iso, this_month, files_info, dash_files,
         end = (rows[0]["end"] if rows else dmeta.get("end"))
         status = rows[0]["status"] if rows else "Active"
 
-        # F&A rate: prefer the detail report's column; otherwise infer the
-        # effective rate from the budget (indirect budget / direct budget)
+        # Person estimates require a sponsor rate. The forecast can also
+        # use the older audit-rate and indirect-budget fallbacks below.
         fa_rate = rows[0].get("sponsorFaRate") if rows else None
+        if rows:
+            rates = dmeta.get("sponsorRates", set())
+            payroll_rates[pid] = fa_rate if fa_rate is not None else (
+                next(iter(rates)) if len(rates) == 1 else None)
         fa_source = "rpt3 sponsor" if fa_rate is not None else None
         if fa_rate is None:
             fa_rate = dmeta.get("faRate")
@@ -1090,7 +1098,10 @@ def _analyze(data_dir, root, today_iso, this_month, files_info, dash_files,
         person["feesByProject"] = fees_by_person_proj.get(key, {})
         person['postedCostsByProject'] = actual_costs.get(key, {})
 
+    estimates = payroll.employee_costs(transactions, identities, payroll_rates)
     for project in projects:
+        if project['inDashboard']:
+            project['employeeCosts'] = estimates[project['id']]
         for person in project['personnel']:
             person.update(identities[person['personKey']])
     reconciliation = payroll.reconcile(transactions, projects, dash_by_project, identities,
@@ -1517,7 +1528,8 @@ def charges_response(query, data_dir, root=None):
             continue
         charges.append({k: t[k] for k in
                         ("project", "date", "kind", "trx", "category", "type",
-                         "person", "personId", "personKey", "identityStatus", "desc", "vendor", "amount")})
+                         "person", "personId", "personKey", "identityStatus", "desc", "vendor",
+                         "amount", "amountExact", "chargeKind")})
         total += t["amount"]
     # newest first; undated lines sink to the bottom
     charges.sort(key=lambda c: (c["date"] is not None, c["date"] or ""), reverse=True)

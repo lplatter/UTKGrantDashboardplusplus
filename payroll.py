@@ -1,6 +1,6 @@
 """Employee identity and decimal payroll reconciliation for local reports."""
 from collections import defaultdict
-from decimal import Decimal
+from decimal import Decimal, ROUND_HALF_UP
 
 
 def normalize(value):
@@ -24,6 +24,18 @@ def kind(transaction):
     return None
 
 
+def charge_kind(t):
+    """Keep the same salary and fringe classification as payroll reconciliation."""
+    if t['kind'] == 'labor':
+        return kind(t) or 'labor'
+    expense = normalize(t.get('type')) or normalize(t.get('category'))
+    if 'tuition' in expense:
+        return 'tuition'
+    if 'student fee' in expense:
+        return 'fees'
+    return 'expense'
+
+
 def identify(transactions):
     people, names_to_ids = {}, defaultdict(set)
     for t in transactions:
@@ -41,7 +53,7 @@ def identify(transactions):
         key = 'employee:' + employee if employee else 'name:' + normalize(name) if name else None
         status = ('employee_id' if employee else 'ambiguous_name'
                   if len(names_to_ids[normalize(name)]) > 1 else 'name_only' if name else 'unidentified')
-        t.update(personKey=key, identityStatus=status)
+        t.update(personKey=key, identityStatus=status, chargeKind=charge_kind(t))
         result.append(t)
         if key:
             p = people.setdefault(key, dict(personKey=key, employeeId=employee or None,
@@ -59,6 +71,75 @@ def identify(transactions):
 
 def money(t):
     return Decimal(t.get('amountExact', str(t['amount'])))
+
+
+def employee_costs(transactions, identities, rates):
+    """Allocate posted cents once, then regroup them by expenditure month."""
+    def view():
+        return {'rows': [], 'unassigned': 0, 'undated': 0}
+
+    def cents(value):
+        return value.quantize(Decimal('.01'), rounding=ROUND_HALF_UP)
+
+    results = {pid: dict(view(), incurred=view()) for pid in rates}
+    batches = defaultdict(lambda: defaultdict(lambda: defaultdict(Decimal)))
+    for t in transactions:
+        pid, category = t['project'], t['chargeKind']
+        if pid not in rates or category not in ('salary', 'fringe', 'fees', 'tuition'):
+            continue
+        result = results[pid]
+        if t['identityStatus'] != 'employee_id':
+            result['unassigned'] += 1
+            result['incurred']['unassigned'] += 1
+            continue
+        posted = (t.get('accountingDate') or '')[:7]
+        incurred = (t.get('date') or '')[:7]
+        if not posted:
+            result['undated'] += 1
+        if not incurred:
+            result['incurred']['undated'] += 1
+        batches[pid, t['personKey'], posted][incurred][category] += money(t)
+
+    grouped = defaultdict(lambda: defaultdict(Decimal))
+    timing = defaultdict(list)
+    valid_rates = {pid: r if r is not None and 0 <= r <= 1 else None for pid, r in rates.items()}
+    for (pid, key, posted), months in batches.items():
+        rate = valid_rates[pid]
+        running = defaultdict(Decimal)
+        # RPT007 may contain fractional cents. Take differences of rounded
+        # cumulative amounts, leaving any residual cent in the current month.
+        for incurred in sorted(months, key=lambda m: (m == posted, m)):
+            amounts = months[incurred]
+            if rate is not None:
+                amounts['overhead'] = (amounts.get('salary', 0) + amounts.get('fringe', 0)) * Decimal(str(rate))
+            for category, value in amounts.items():
+                before = running[category]
+                running[category] += value
+                amount = cents(running[category]) - cents(before)
+                for by_date, month, other in ((False, posted, incurred), (True, incurred, posted)):
+                    if not month:
+                        continue
+                    group = pid, key, by_date, month
+                    grouped[group][category] += amount
+                    if month != other and amount and category != 'overhead':
+                        timing[group].append(dict(category=category, month=other, amount=float(amount)))
+
+    for group, costs in sorted(grouped.items()):
+        pid, key, by_date, month = group
+        person = identities[key]
+        rate = valid_rates[pid]
+        base = costs['salary'] + costs['fringe']
+        overhead = costs['overhead'] if rate is not None or not base else None
+        target = results[pid]['incurred'] if by_date else results[pid]
+        target['rows'].append(dict(
+            project=pid, personKey=key, name=person['name'], employeeId=person['employeeId'],
+            month=month, salary=float(costs['salary']), fringe=float(costs['fringe']),
+            timing=sorted(timing[group], key=lambda t: (t['month'], t['category'])),
+            rate=rate, overhead=float(overhead) if overhead is not None else None,
+            payrollCost=float(base + overhead) if overhead is not None else None,
+            tuition=float(costs['tuition']) if 'tuition' in costs else None,
+            fees=float(costs['fees']) if 'fees' in costs else None))
+    return results
 
 
 def posted_costs(transactions):

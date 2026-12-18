@@ -68,9 +68,17 @@ vm.runInContext(`
           payrollReconciliation:input.reconciliation || []};
   CFG = {ui:{excluded:input.excluded || []}, people:input.people || [], overrides:input.overrides || {},
          hiddenPeople:input.hiddenPeople || [], escalation:{ut:0.03,gra:0.05,fees:0.02}};
+  costIncurred = !!input.incurred;
+  costYear = input.year || '';
+  costProject = input.grant || '';
   cardModel = {stale:true};
   renderSummary();
   renderFreshness();
+  if (input.charges) {
+    CHARGES = {charges:input.charges, count:input.charges.length, projects:input.projects.map(p => p.id)};
+    chargesText = input.filter || '';
+    renderChargesResults();
+  }
   if (input.portfolio) renderPortfolio();
   if (input.renderPeople) renderPeople();
   if (input.reconciliation) renderPayrollReconciliation();
@@ -88,17 +96,20 @@ const result = vm.runInContext(`({
   colorKeys: [...personColors.keys()],
   forecast: cardModel?.forecast || null,
 })`,context);
+result.charges = elements['#charges-results']?.textContent;
 result.summary = elements['#summary'].textContent;
 result.overview = elements['#overview'].textContent;
 result.attention = elements['#flags'].textContent;
 result.freshness = elements['#data-freshness'].textContent;
 result.cards = (elements['#portfolio']?.children || []).map(c => c.dataset.project);
 result.people = elements['#people']?.textContent;
+result.costs = elements['#employee-costs']?.textContent;
 result.inbox = elements['#inbox-detail']?.textContent;
 result.reconciliation = elements['#payroll-reconciliation']?.textContent;
 const bars = (node) => node ? [
   ...(node.attrs?.['data-value'] !== undefined ? [node.attrs] : []),
   ...(node.children || []).flatMap(bars)] : [];
+result.costBars = bars(elements['#employee-costs']);
 result.summaryBars = bars(elements['#summary']);
 result.portfolioBars = bars(elements['#portfolio']);
 if (input.monthlyReview) {
@@ -124,7 +135,7 @@ class EvidenceUI(unittest.TestCase):
         return json.loads(result.stdout)
 
     def test_monthly_review_renders_accounting_period_and_expandable_groups(self):
-        transaction = dict(kind='labor', personKey='employee:001', personId='001',
+        transaction = dict(kind='labor', chargeKind='salary', personKey='employee:001', personId='001',
                            category='Salary', person='Alex Example', date='2026-07-10',
                            accountingDate='2026-08-05', amount=125)
         grant = dict(id='SPN900001', name='Example', lastRun='2026-12-01', status='pending',
@@ -136,10 +147,105 @@ class EvidenceUI(unittest.TestCase):
             month='2026-08', grants=[grant], checks=['balances'], history={}))
         self.assertIn('August 2026 · Period 02', result['reviewPeriod'])
         self.assertIn('June 2026 · Period 12', result['reviewPeriod'])
+        self.assertIn('Salary for Alex Example', result['review'])
         self.assertIn('1 retroactive posting · $125.00', result['review'])
         self.assertIn('Alex Example · ID 001', result['review'])
         self.assertIn('Mark reviewed', result['review'])
         self.assertNotIn('[object', result['review'])
+
+    def test_employee_history_and_outlook_have_independent_windows(self):
+        p = project(detail=True)
+        p.update(shortName='Sample award', faRate=.5, end='2027-01-31')
+        p['totals']['remaining'] = 5000
+        det = employee()
+        person = dict(det, id='plan', source='payroll', annualFees=120)
+        line = dict(employeeId='001', personKey='employee:001', name=det['name'], project=p['id'],
+                    month='2026-01', salary=100, fringe=20, rate=.5, overhead=60, payrollCost=180,
+                    tuition=500, fees=20, timing=[dict(category='salary', month='2025-12', amount=100)])
+        p['employeeCosts'] = dict(rows=[line], incurred=dict(rows=[dict(line, month='2025-12',
+            timing=[dict(category='salary', month='2026-01', amount=100)])]))
+        def render(**opts):
+            return self.render([p], detected=[det], people=[person], **opts)
+        result = render()
+        self.assertIn('Jan 2026 Sample award', result['costs'])
+        self.assertIn('Salary $100.00 incurred in Dec 2025', result['costs'])
+        self.assertIn('Est. coverage through Jan 2027', result['costs'])
+        self.assertIn('Projected annual payroll $2,181.60', result['costs'])
+        self.assertIn('$120.80 separate fee allowance', result['costs'])
+        bars = {b['data-series']:b['data-value'] for b in result['costBars']}
+        self.assertEqual(bars, {'Salary':100, 'Fringe':20, 'Est. overhead':60, 'Tuition':500, 'Student fees':20})
+        changed = render(incurred=True)
+        self.assertIn('Dec 2025 Sample award', changed['costs'])
+        self.assertIn('Salary $100.00 posted in Jan 2026', changed['costs'])
+        self.assertIn('Projected annual payroll $2,181.60', changed['costs'])
+        self.assertEqual(changed['forecast'], result['forecast'])
+        self.assertIn('No matching charges', render(incurred=True, year='2026')['costs'])
+        person.update(endMonth='2026-12', payChangeMonth='2026-12', payChangeSalary=150)
+        self.assertIn('Projected annual payroll $270.00', render()['costs'])
+        self.assertIn('planned appointment end', render()['costs'])
+        person['endMonth'] = '2026-09'
+        self.assertIn('Expected end date has passed', render()['costs'])
+
+    def test_outlook_respects_grant_shares_other_costs_and_blocked_scenarios(self):
+        a, b = project(detail=True), project('SPN900002', detail=True)
+        det = employee()
+        person = dict(det, id='plan', source='payroll', annualFees=0,
+                      plannedSupport=[dict(project=p['id'], pct=50) for p in (a,b)])
+        a['totals']['remaining'] = 125
+        b['totals']['remaining'] = 20000
+        a['employeeCosts'] = dict(rows=[dict(employeeId='001', personKey='employee:001', name=det['name'],
+            project=a['id'], month='2026-11', salary=-100, fringe=-20, rate=0, overhead=0, payrollCost=-120)])
+        def render(**opts):
+            return self.render([a,b], detected=[det], people=[person], **opts)
+        result = render()
+        # Monthly payroll of 60 plus 10 of other spending exhausts A in January.
+        self.assertIn('grant gap in Jan 2027', result['costs'])
+        self.assertIn('Est. coverage through Dec 2027', result['costs'])
+        self.assertIn('Projected annual payroll $1,454.40', result['costs'])
+        self.assertEqual(result['costBars'][0]['data-value'], -100)
+        self.assertIn('Projected annual payroll $727.20', render(grant=b['id'])['costs'])
+        self.assertIn('outside the selected scenario', render(excluded=[a['id']], grant=a['id'])['costs'])
+        a['hasDetail'] = False
+        held = render()['costs']
+        self.assertIn('Forecast is on hold', held)
+        self.assertNotIn('Est. coverage through', held)
+
+    def test_person_costs_separate_tuition_and_preserve_unknown_rates(self):
+        p = project(detail=True)
+        first = dict(employeeId='001', personKey='employee:001', name='Alex Example',
+                     project=p['id'], month='2026-10', salary=100, fringe=10, rate=.5,
+                     overhead=55, payrollCost=165, tuition=900, fees=None)
+        p['employeeCosts'] = dict(rows=[first, dict(first, month='2026-11', tuition=None, fees=40)])
+        costs = self.render([p], renderPeople=True, overrides={p['id']:dict(faRate=.99)})['costs']
+        self.assertIn('Est. payroll cost Tuition Student fees', costs)
+        self.assertIn('Selected charges $200.00 $20.00 — $110.00 $330.00 $900.00 $40.00', costs)
+        p['employeeCosts']['rows'][1].update(rate=None, overhead=None, payrollCost=None)
+        costs = self.render([p], renderPeople=True)['costs']
+        self.assertIn('Selected charges $200.00 $20.00 — — — $900.00 $40.00', costs)
+
+    def test_charge_summary_separates_purpose_identity_grant_and_undated_lines(self):
+        base = dict(project='SPN900001', date='2026-11-30', category='Salaries & Wages',
+                    type='GRA Salaries', person='Alex Doe', personId='001', personKey='employee:001',
+                    chargeKind='salary', amount=100)
+        rows = [base, dict(base, amount=-10), dict(base, amount=0.005),
+                dict(base, chargeKind='fringe', category='Fringe Benefits', type='Health', amount=15),
+                dict(base, chargeKind='fees', category='Other Direct Costs', type='Student Fees', amount=50),
+                dict(base, project='SPN900002', amount=45),
+                dict(base, personKey='employee:002', personId='002', amount=30),
+                dict(base, personKey='name:alex doe', personId='', amount=20),
+                dict(base, date=None, amount=3)]
+        projects = [project(detail=True), project('SPN900002', detail=True)]
+        result = self.render(projects, charges=rows)['charges']
+        self.assertIn('Fringe benefits for Alex Doe', result)
+        self.assertIn('Student fees for Alex Doe', result)
+        filtered = self.render(projects, charges=rows, filter='salary for alex')['charges']
+        self.assertIn('Salary for Alex Doe SPN900001 · ID 001 · 3 lines · 1 credit $90.01', filtered)
+        self.assertIn('SPN900002 · ID 001 · 1 line $45.00', filtered)
+        self.assertIn('SPN900001 · ID 002 · 1 line $30.00', filtered)
+        self.assertIn('Unverified name · no ID · 1 line $20.00', filtered)
+        self.assertIn('Undated · ID 001 · 1 line $3.00', filtered)
+        self.assertNotIn('Fringe benefits', filtered)
+        self.assertNotIn('Student fees', filtered)
 
     def test_download_permission_error_is_visible_in_detail_step(self):
         result = self.render([project()], inbox=dict(

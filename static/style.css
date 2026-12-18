@@ -334,6 +334,15 @@ input.charges-filter { width: 170px; font-size: 12.5px; }
   font-size: 12.5px; margin: 10px 0 0; max-width: 80ch;
 }
 .charges-wrap { overflow-x: auto; margin-top: 4px; }
+.charge-summary { min-width: 0; margin: 14px 0; }
+.charge-summary h3 { font-size: 14px; margin: 0; }
+.charge-summary details { border-bottom: 1px solid var(--grid); }
+.charge-summary summary { padding: 8px 0; cursor: pointer; font-size: 13px; }
+.charge-summary summary span { font-size: 12px; margin-left: 9px; color: var(--ink-2); font-weight: 400; }
+.charge-summary summary b { float: right; font-variant-numeric: tabular-nums; margin-left: 8px; }
+.charge-summary summary::after { content: ''; display: block; clear: both; }
+.charge-summary summary:hover strong { color: var(--series-1); }
+.charge-summary .mr-scroll table { min-width: 480px; }
 table.charges-grid, table.charges-lines { width: auto; min-width: 100%; }
 table.charges-grid td, table.charges-grid th,
 table.charges-lines td, table.charges-lines th { padding: 3px 10px 3px 0; }
@@ -444,7 +453,96 @@ input.url-box { width: 100%; font-size: 11.5px; color: var(--ink-2); }
   main { padding-left: 12px; padding-right: 12px; }
 }
 
+/* Employee estimates are shown alongside, never added to, posted expenses. */
+.cost-pickers, .cost-metrics { display: grid; gap: 12px; margin-bottom: 14px; }
+.cost-pickers { grid-template-columns: minmax(0,1fr) minmax(0,1fr) auto auto; align-items: end; }
+.cost-pickers label { min-width: 0; color: var(--ink-2); font-size: 12px; }
+.cost-pickers select { width: 100%; margin-top: 4px; text-overflow: ellipsis; }
+.cost-pickers .btn { height: 34px; }
+.cost-basis { display: flex; }
+.cost-basis button { flex: 1; border-radius: 7px 0 0 7px; }
+.cost-basis button + button { border-radius: 0 7px 7px 0; margin-left: -1px; }
+.cost-basis [aria-pressed=true] { position: relative; color: var(--ink); font-weight: 650; border-color: var(--series-1);
+  background: color-mix(in srgb, var(--series-1) 20%, var(--surface)); }
+.cost-metrics { grid-template-columns: repeat(4,minmax(0,1fr)); gap: 1px; background: var(--grid);
+  border: 1px solid var(--grid); border-radius: 10px; overflow: hidden; margin-bottom: 0; }
+.cost-metrics > div, .cost-outlook { font-size: 12.5px; color: var(--ink-2); background: var(--surface);
+  font-variant-numeric: tabular-nums; padding: 12px 16px; }
+.cost-metrics strong, .cost-outlook strong { display: block; font-size: clamp(17px,2.2vw,22px); color: var(--ink);
+  font-weight: 650; letter-spacing: -.025em; overflow-wrap: anywhere; }
+.cost-outlook { display: flex; flex-wrap: wrap; gap: 8px 26px; align-items: center; border-left: 3px solid var(--series-1);
+  border-radius: 0 9px 9px 0; margin: 12px 0 20px; }
+.cost-outlook > strong { font-size: 14px; }
+.cost-coverage { flex: 1 1 320px; }
+.cost-coverage b { color: var(--ink); }
+#employee-costs .cost-coverage .hint { margin: 3px 0 0; }
+.cost-chart { border: 1px solid var(--grid); background: var(--surface); padding: 10px 16px; border-radius: 10px; margin-bottom: 14px; }
+.cost-chart-head { display: flex; flex-wrap: wrap; gap: 5px; justify-content: space-between; align-items: center; }
+.cost-chart .legend { flex-wrap: wrap; gap: 4px 14px; }
+.cost-chart svg { display: block; width: 100%; max-height: 234px; }
+#employee-costs .hint, .employee-cost-table .hint { max-width: none; margin: 9px 0; }
+.employee-cost-table { container-type: inline-size; }
+.employee-cost-table .mr-scroll { max-height: 410px; }
+.employee-cost-table table { background: var(--surface); }
+.employee-cost-table small { display: block; color: var(--ink-2); font-size: 11px; }
+.employee-cost-table thead th { position: sticky; top: 0; background: var(--surface); }
+.employee-cost-table tfoot > tr > * { position: sticky; bottom: 0; background: var(--surface); font-weight: 650; }
+.employee-cost-table .cost-loaded { color: var(--ink); font-weight: 650;
+  background: color-mix(in srgb, var(--series-1) 13%, var(--surface)); }
+.employee-cost-table .cost-separate { border-left: 2px solid var(--baseline); }
+.employee-cost-table .cost-note td { font-size: 12px; padding-top: 4px; color: var(--ink-2);
+  background: color-mix(in srgb, var(--series-3) 7%, var(--surface)); }
+@container (max-width: 970px) {
+  .employee-cost-table .mr-scroll :is(td,th) { padding: 6px 4px; font-size: 12px; }
+  .employee-cost-table .mr-scroll th.num { white-space: normal; }
+}
+@container (max-width: 740px) {
+  .employee-cost-table .mr-scroll { max-height: 500px; }
+  .employee-cost-table thead { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+  .employee-cost-table :is(table,tbody,tfoot) { display: block; }
+  .employee-cost-table tr { display: grid; grid-template-columns: repeat(auto-fit,minmax(118px,1fr)); border-top: 1px solid var(--baseline); }
+  .employee-cost-table .mr-scroll tr > :is(td,th) { position: static; padding: 7px; border: 0; white-space: normal; overflow-wrap: anywhere; }
+  .employee-cost-table tr > :first-child, .employee-cost-table tr > td:not(.num) { grid-column: 1/-1; font-weight: 600; }
+  .employee-cost-table .mr-scroll td:not(.num) + td:not(.num) { padding-top: 0; }
+  .employee-cost-table .mr-scroll .num { text-align: left; }
+  .employee-cost-table .num::before { display: block; content: attr(data-label); color: var(--ink-2); font-weight: 400; font-size: 11.5px; }
+}
+@media (max-width: 1199px) {
+  .view-tabs { flex-wrap: wrap; }
+  .view-tabs [role=tab] { padding: 9px 6px; font-size: 12.5px; }
+  table.people { min-width: 0; }
+  table.people tr:first-child { position: absolute; clip-path: inset(50%); width: 1px; overflow: hidden; }
+  table.people tr:not(:first-child) { display: grid; grid-template-columns: repeat(auto-fit,minmax(126px,1fr));
+    padding: 8px; border-bottom: 1px solid var(--baseline); }
+  table.people tr > td { border: 0; white-space: normal; }
+  table.people tr > td.num { text-align: left; }
+  table.people tr > td::before { display: block; content: attr(data-label); color: var(--ink-2); font-size: 12px; }
+  table.people td:is(.name-cell,.support-edit) { grid-column: 1/-1; }
+  table.people td.name-cell input { width: min(80%,250px); }
+  table.people .split-row { flex-wrap: wrap; }
+  table.people td.paychange { grid-column: span 2; }
+}
+@media (max-width: 690px) {
+  .cost-pickers, .cost-metrics { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .cost-pickers label:nth-child(-n+2) { grid-column: 1/-1; }
+  .cost-metrics > div { padding: 9px; }
+  .cost-basis button { padding: 4px; }
+  .cost-chart { padding: 8px; }
+  .cost-chart svg text { font-size: 16px; }
+  table.people td.paychange { grid-column: 1/-1; }
+}
+
 /* Monthly ledger review */
+.ledger-heading, #dash-approval, #dash-approval form {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 8px;
+}
+.ledger-heading { justify-content: space-between; margin-top: 24px; }
+.ledger-heading h2 { margin: 0; }
+#dash-approval:has(form) { flex: 1 1 100%; }
+#dash-approval form { width: 100%; }
+#dash-approval input { flex: 1 1 260px; min-width: 0; text-align: left; }
+#dash-approval p { flex-basis: 100%; margin: 0; font-size: 13px; color: var(--ink-2); }
+#dash-approval [role=alert] { color: var(--critical); }
 #review-controls, .mr-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 #review-controls label { font-weight: 600; }
 #review-controls select { margin-left: 6px; }

@@ -30,7 +30,7 @@ shows when each grant is projected to run short.
 | Summary download | Manually export the FDI Project Summary in Oracle. | Request the RPT3 CSV directly and filter by project PI on import. |
 | Transaction download | Builds an RPT007 link with projects and dates in viewer mode (`_xpt=0`). | Uses CSV export mode (`_xpt=1`) by default and keeps the viewer as a fallback. |
 | Payroll | Groups payroll charges by name. | Matches employees by ID, flags missing IDs, and compares salary and fringe totals from the summary with RPT007 transactions for each grant. |
-| Cost history | Estimates historical fringe and indirect costs using rates. | Charts posted salary, fringe, and linked fees. Editing a forecast leaves past charges unchanged. |
+| Cost history | Estimates historical fringe and indirect costs using rates. | Compare posted and incurred costs by employee. See salary, fringe, estimated overhead, tuition and student fees, plus projected annual payroll and grant coverage. |
 | Forecasts | Draws from a shared balance, starting with the earliest-ending grant. | Tracks each grant's assigned costs and first funding gap, even when the overall balance is positive. Shows who is included and why. |
 | Review | Shows grant cards and spending alerts on one page. | Adds a [Ledger Reconciliation](#ledger-reconciliation) checklist with local history, a **Needs attention** panel, and checks for report age and coverage by grant. |
 | Code updates | Restart the server manually after changing Python files. | [Detects local code changes](#apply-a-code-update) and offers a restart or page reload. |
@@ -106,8 +106,8 @@ then `python3 dashboard.py --data demo/data --no-inbox --port 8790`.
   rule-based review prompts such as category overspending.
   These are screening heuristics, not confirmation of sponsor policy or
   permission to rebudget.
-- **People:** named payroll history, observed support splits, and editable
-  assumptions for hires, departures, pay changes, and future funding.
+- **People** shows [cost by person](#cost-by-person), payroll history and support
+  splits. Edit planning assumptions for hires, departures and pay changes separately.
 - **[Ledger Reconciliation](#ledger-reconciliation)** groups charges by accounting
   period and tracks your monthly review checklist, notes and approval history.
 - **Payroll Reconciliation** compares salary and fringe totals by grant and
@@ -126,6 +126,70 @@ through the previous month, no recent coverage gaps, and named personnel where
 payroll costs are present. These checks do not establish that every historical
 salary charge has an identified recipient.
 
+### Cost by person
+
+In **People**, select an employee, a grant or **All grants**, and a calendar
+year or **All years**. The summary shows the latest month with net payroll
+activity in that selection, total estimated payroll by grant, tuition and
+student fees. The chart stacks salary, fringe and estimated overhead. Tuition
+and student fees each have a separate bar when present. Credits reduce the
+totals. The table below shows the amounts by month and grant.
+
+- **Posted** (default) uses the RPT007 accounting date. Use it to compare
+  with **Ledger Reconciliation**, which always uses accounting periods.
+- **Incurred** uses the expenditure date. Use it to understand when costs
+  arose. A December salary correction posted in March appears in March under
+  **Posted** and in December under **Incurred**. Notes below each affected
+  row show the amount and the other month. These amounts are already included.
+
+The year filter follows the chosen date. A charge missing that date is
+excluded from that view. Charges without an employee ID stay out of both
+views. Check **Data & imports** for coverage before interpreting a quiet month.
+
+**Estimated payroll cost** adds recorded salary and fringe to estimated
+overhead on both. For example, **$1,000** in salary and **$100** in fringe at a
+50% sponsor rate give **$550** in estimated overhead and **$1,650** in payroll
+cost. The dashboard uses the current RPT3 sponsor rate, falling back to a
+consistent RPT007 sponsor rate. Historical rates may differ. A reported 0%
+is valid. Missing rates leave the affected estimates blank (—). The dashboard
+rounds amounts by accounting month and carries the same cents into the
+incurred view. The grant ledger counts actual indirect charges once.
+
+**Tuition** and **Student fees** stay separate from payroll and from each
+other. Only charges identified as such in the report appear in those columns.
+A dash means there was no matching charge. A zero can reflect offsetting credits.
+
+#### Projected annual payroll and funding
+
+The estimate covers the current month and the following 11 months, even
+when you select a past year. It uses the same selected grants, support
+shares, salary, fringe, F&A, seasonal pay months, scheduled changes, August
+raises and employment dates as **Forecast**. A grant filter narrows the
+estimate to that grant's share. The separate fee allowance uses the editable
+annual fees assumption. It does not classify student fees as tuition.
+
+The annual figure includes planned payroll beyond a grant's end so you can
+see the cost of continuing support. Each grant's estimated coverage stops
+at its planned end, the employee's planned end or the month before the first
+funding gap, whichever comes first. Coverage accounts for everyone on that
+grant, other spending, commitments and scenario adjustments. Another grant's
+surplus cannot extend it automatically. This is a planning estimate. Check
+**Forecast** for excluded grants, missing evidence or payroll exclusions.
+Changing the history view leaves planning assumptions and ledger reviews intact.
+
+### Charges by purpose
+
+Expand a grant in **Ledger Reconciliation** to see net salary, fringe benefits
+and student fees separately for each person in that accounting month. Expand
+a total to see the underlying charges and credits. Salary here means the amount
+charged to that grant, not the employee’s full salary or take-home pay.
+
+In **Transactions**, select grants and an expenditure date range, then filter
+by name or employee ID. For example, type `salary Alex` to see just Alex's
+salary lines. Totals follow the filter and stay separate by grant, employee
+ID and charge type. Unverified names and undated lines are labeled separately.
+A late posting can appear in different months in these two views.
+
 <a id="monthly-review"></a>
 
 ## Ledger Reconciliation
@@ -133,6 +197,12 @@ salary charge has an identified recipient.
 Use **Ledger Reconciliation** (`/#monthly-review`) to prepare for a monthly
 project ledger approval in DASH. Use **Payroll Reconciliation** (`/#reconciliation`)
 to compare salary and fringe totals across the loaded reports.
+
+Use **Set DASH approval link** once to save a reusable HTTPS bookmark for
+**Ledger Reconciliation and Approval** after signing in to DASH. Use the
+Oracle or UT page address without sign-in codes or tokens. The link stays
+in this browser for this workspace. **Open DASH approval** opens a new tab.
+Use **Edit link** to replace or remove it. Approval still happens in DASH.
 
 1. Refresh the summary and RPT007 detail under **Data & imports**. Choose
    **Everything** if you need to check older periods outside the top-up window.
@@ -367,7 +437,7 @@ do not establish completeness, and top-ups do not revalidate all older history.
 Forecasts retain their existing evidence gates and additionally warn about
 stale or unknown source dates; a visible scenario is not proof of fresh inputs.
 
-Historical person bars now use actual posted salary, fringe, and employee-ID-
+Historical person bars in grant and forecast charts use recorded salary, fringe, and employee-ID-
 linked fees for each grant and month. Changing planning salary, fringe, fees,
 or F&A assumptions does not change historical bar values; removing a person
 from the forecast does not remove their past charges. Grant-level indirect

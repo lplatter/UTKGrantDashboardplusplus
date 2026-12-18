@@ -181,6 +181,7 @@ class Ledger:
             after = self.references.get(month, {})
             changed_refs = sorted({before.get(k) or after[k] for k in before.keys() ^ after.keys()})
         return dict(id=self.project["id"], name=self.project["shortName"], status=status,
+                    employeeCosts=[r for r in self.project["employeeCosts"]["rows"] if r["month"] == month],
                     changedRefs=changed_refs,
                     token=_digest([month, self.project["id"], record, evidence, categories]),
                     issues=evidence["issues"], complete=evidence["complete"],
