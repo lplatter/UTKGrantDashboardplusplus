@@ -61,11 +61,12 @@ const document = {
 const context = vm.createContext({document, GrantEvidence, PayrollIdentity, GrantForecast, GrantHealth, location:{search:''}, URLSearchParams,
   console, setTimeout, clearTimeout, Intl});
 let src = fs.readFileSync(root + '/static/app.js','utf8').split('/* ---------- wiring ---------- */')[0];
+vm.runInContext(fs.readFileSync(root + '/static/budget.js','utf8'), context);
 vm.runInContext(src, context);
 context.input=input;
 vm.runInContext(`
   DATA = {today:'2026-12-15', projects:input.projects, people:input.detected || [], flags:[], rpt3:input.rpt3 || {selected:true},
-          payrollReconciliation:input.reconciliation || []};
+          budgetPlans:input.budgetPlans, payrollReconciliation:input.reconciliation || []};
   CFG = {ui:{excluded:input.excluded || []}, people:input.people || [], overrides:input.overrides || {},
          hiddenPeople:input.hiddenPeople || [], escalation:{ut:0.03,gra:0.05,fees:0.02}};
   costIncurred = !!input.incurred;
@@ -97,6 +98,9 @@ const result = vm.runInContext(`({
   forecast: cardModel?.forecast || null,
 })`,context);
 result.charges = elements['#charges-results']?.textContent;
+result.budget = elements['#budget-body']?.textContent;
+if (input.budgetPlans) result.projected = vm.runInContext(
+  'BudgetPlans.projected(DATA.projects[0], DATA.budgetPlans[DATA.projects[0].id], cardModel)',context);
 result.summary = elements['#summary'].textContent;
 result.overview = elements['#overview'].textContent;
 result.attention = elements['#flags'].textContent;
@@ -133,6 +137,33 @@ class EvidenceUI(unittest.TestCase):
                                  json.dumps(dict(projects=projects, **kwargs))],
                                 capture_output=True, text=True, check=True)
         return json.loads(result.stdout)
+
+    def test_optional_budget_estimate_uses_forecast_without_double_counting(self):
+        p = project(detail=True)
+        p['categories'] = [dict(category='Travel', budget=1000, spent=100)]
+        p['monthly']['2026-12'] = 10
+        p['faRate'] = .25
+        person = employee()
+        baseline = self.render([p], people=[person], detected=[person])
+        self.assertIn('Add budget plan', baseline['budget'])
+        periods = [dict(start=f'{y}-01-01', end=f'{y}-12-31', amounts={'Travel':450}) for y in (2026, 2027)]
+        actual = dict(through=None, complete=False, amounts={})
+        plans = {p['id']: dict(plan=dict(source='Manual', years=periods), current={'Travel':10},
+                               weights={'Travel':1}, whole=actual, actuals=[actual, actual])}
+        result = self.render([p], budgetPlans=plans, people=[person], detected=[person])
+        self.assertEqual(result['forecast'], baseline['forecast'])
+        self.assertIn('Grant years', result['budget'])
+        self.assertIn('Incomplete', result['budget'])
+        self.assertIn('Upcoming', result['budget'])
+        self.assertIn('$900.00', result['budget'])
+        projection = result['projected']
+        self.assertGreater(projection['Salaries & Wages'], 0)
+        self.assertGreater(projection['Indirect Costs'], 0)
+        costs = result['forecast']['byProject'][p['id']]['costs']
+        self.assertAlmostEqual(sum(projection.values()), 100 - 10 + sum(costs))
+        excluded = self.render([p], budgetPlans=plans, excluded=[p['id']])
+        self.assertIsNone(excluded['projected'])
+        self.assertIn('End estimates require', excluded['budget'])
 
     def test_monthly_review_renders_accounting_period_and_expandable_groups(self):
         transaction = dict(kind='labor', chargeKind='salary', personKey='employee:001', personId='001',

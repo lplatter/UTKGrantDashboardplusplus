@@ -51,6 +51,7 @@ import spn_reports
 import rpt3
 import detail_import
 import dashboard_updates
+import budget_plans
 import monthly_review
 import payroll
 
@@ -812,7 +813,12 @@ def _merge_meta(into, other):
 
 
 def build_payload(data_dir, root=None):
-    payload = dict(_ensure_cache(data_dir, root)["payload"])
+    entry = _ensure_cache(data_dir, root)
+    payload = dict(entry["payload"])
+    try:
+        payload["budgetPlans"] = budget_plans.view(data_dir, entry)
+    except (ValueError, KeyError, IndexError, TypeError, AttributeError, OSError):
+        payload["budgetPlanError"] = "Cannot read the local budget plans file. Check it before saving changes."
     payload["config"] = load_config(data_dir)  # config always fresh
     if root is not None:
         payload["profile"] = profile_info(root, data_dir)
@@ -1748,6 +1754,19 @@ def make_handler(root_dir, inbox_dir=None, updates=None):
             parts = urlparse(self.path)
             path = parts.path
             query = parse_qs(parts.query, keep_blank_values=True)
+            if path == '/api/budget-preview':
+                try:
+                    size = int(self.headers.get('Content-Length', '0'))
+                    if not 0 < size <= budget_plans.MAX_BYTES:
+                        raise ValueError('Choose a UTK workbook up to 8 MB.')
+                    entry = _ensure_cache(self._data_dir(query), root_dir)
+                    project = budget_plans.project_for(entry, _one(query, 'project'))
+                    plan = budget_plans.from_xlsx(self.rfile.read(size), project)
+                    self._send(200, json.dumps(plan))
+                except Exception as exc:
+                    self.close_connection = True
+                    self._send(400, json.dumps({'error': str(exc)}))
+                return
             if path == '/api/detail-import':
                 try:
                     data_dir = self._data_dir(query)
@@ -1759,7 +1778,7 @@ def make_handler(root_dir, inbox_dir=None, updates=None):
                     self.close_connection = True
                     self._send(400, json.dumps({'error': str(exc)}))
                 return
-            if path not in ("/api/monthly-review", "/api/config", "/api/import", "/api/profiles",
+            if path not in ("/api/budget-plan", "/api/monthly-review", "/api/config", "/api/import", "/api/profiles",
                             "/api/summary-import", "/api/summary-refresh", "/api/summary-source"):
                 self._send(404, json.dumps({"error": "not found"}))
                 return
@@ -1774,6 +1793,12 @@ def make_handler(root_dir, inbox_dir=None, updates=None):
                     self._send(200, json.dumps({"ok": True, "name": created}))
                     return
                 data_dir = self._data_dir(query)
+                if path == "/api/budget-plan":
+                    entry = _ensure_cache(data_dir, root_dir)
+                    project = budget_plans.project_for(entry, body.get("project"))
+                    plan = budget_plans.save(data_dir, project, body)
+                    self._send(200, json.dumps({"comparison": budget_plans.comparison(entry, project, plan)}))
+                    return
                 if path == "/api/monthly-review":
                     result = monthly_review.save(data_dir, _ensure_cache(data_dir, root_dir), body)
                     self._send(200, json.dumps(result))

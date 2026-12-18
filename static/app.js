@@ -319,6 +319,7 @@ function saveNow() {
 }
 
 async function prepareUpdate() {
+  if (BudgetPlans.pending()) throw new Error('Finish or cancel your budget plan edits before updating.');
   if (MonthlyReview.pending()) throw new Error('Save your Ledger Reconciliation edits before updating.');
   if (loading || detailUploadBusy || summaryBusy || inboxImports) {
     throw new Error('Wait for the current load or import to finish, then try again.');
@@ -720,6 +721,7 @@ function forecastMembershipView(entries, ready) {
 
 function renderSummary() {
   renderForecast();
+  if (typeof BudgetPlans !== 'undefined') BudgetPlans.render();
   renderFlags();
   renderEmployeeCosts(DATA.projects.filter(p => p.inDashboard));
 }
@@ -924,10 +926,12 @@ function renderForecast() {
     const share = det.support.shares.find(s => s.project === pid);
     const pct = Math.max(0, share?.pct || 0);
     if (!pct || (person.endMonth && m > person.endMonth) || (person.startMonth && m < person.startMonth))
-      return { payroll: 0, fees: 0 };
+      return { salary:0, fringe:0, payroll:0, fees:0 };
     const paid = !det.facultySalary || (det.paidMonthNums || []).includes(+m.slice(5, 7));
-    const payroll = paid ? salaryAt(person, det, m) * (1 + (person.fringeRate || 0)) * pct * (1 + faOf(pid)) : 0;
-    return { payroll, fees: feesAt(person, m) * pct };
+    const salary = paid ? salaryAt(person, det, m) * pct : 0;
+    const fringe = salary * (person.fringeRate || 0);
+    const payroll = (salary + fringe) * (1 + faOf(pid));
+    return { salary, fringe, payroll, fees: feesAt(person, m) * pct };
   };
   const personCostOn = (pid, t, m) => {
     const { payroll, fees } = personCostParts(pid, t, m);
@@ -948,7 +952,7 @@ function renderForecast() {
     const p = active.find(p => p.id === pid);
     return team.reduce((sum, t) => sum + personCostOn(pid, t, m), 0) + grantOtherCost(p, m);
   });
-  cardModel = { team, personCostOn, personCostParts, projectOtherTrend, selectedSet, forecast };
+  cardModel = { team, personCostOn, personCostParts, projectOtherTrend, faOf, selectedSet, forecast };
   const extraTotal = active.reduce((sum, p) => sum + ((CFG.overrides[p.id] || {}).expectedExtra || 0), 0);
   const series = forecast.series;
   const runsOut = forecast.firstGap;

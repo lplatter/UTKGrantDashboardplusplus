@@ -10,7 +10,7 @@ import threading
 
 
 ROOT = Path(__file__).resolve().parent
-PYTHON_FILES = ("dashboard.py", "dashboard_updates.py", "detail_import.py",
+PYTHON_FILES = ("budget_plans.py", "dashboard.py", "dashboard_updates.py", "detail_import.py",
                 "monthly_review.py", "payroll.py", "rpt3.py", "spn_reports.py")
 
 

@@ -2,6 +2,7 @@
 data/*
 !data/README.md
 .monthly-reviews.json*
+.budget-plans.json*
 
 # Generated demo exports (recreate with demo/make_demo_data.py)
 demo/data/

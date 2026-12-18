@@ -32,6 +32,7 @@ shows when each grant is projected to run short.
 | Payroll | Groups payroll charges by name. | Matches employees by ID, flags missing IDs, and compares salary and fringe totals from the summary with RPT007 transactions for each grant. |
 | Cost history | Estimates historical fringe and indirect costs using rates. | Compare posted and incurred costs by employee. See salary, fringe, estimated overhead, tuition and student fees, plus projected annual payroll and grant coverage. |
 | Forecasts | Draws from a shared balance, starting with the earliest-ending grant. | Tracks each grant's assigned costs and first funding gap, even when the overall balance is positive. Shows who is included and why. |
+| Budget plans | Shows current grant budgets and spending. | [Budget vs. Actual](#budget-vs-actual) compares an optional original budget with Oracle spending, grant-year activity and estimated costs at grant end. |
 | Review | Shows grant cards and spending alerts on one page. | Adds a [Ledger Reconciliation](#ledger-reconciliation) checklist with local history, a **Needs attention** panel, and checks for report age and coverage by grant. |
 | Code updates | Restart the server manually after changing Python files. | [Detects local code changes](#apply-a-code-update) and offers a restart or page reload. |
 | macOS | Starts manually in Terminal. | Adds optional [background startup at login](#start-at-login-on-macos). |
@@ -85,7 +86,7 @@ are fictional.*
 To explore a separate sample dataset, run `python3 demo/make_demo_data.py`,
 then `python3 dashboard.py --data demo/data --no-inbox --port 8790`.
 
-- **Views:** use the Overview, Grants, People, Forecast, Ledger Reconciliation,
+- **Views:** use the Overview, Grants, People, Forecast, Budget vs. Actual, Ledger Reconciliation,
   Payroll Reconciliation, Transactions, and Data & imports tabs. Switching tabs
   preserves in-page filters and edits. Links such as `/#people` and
   `/?pi=Holmes#forecast` open a view directly. Reload and browser Back/Forward
@@ -191,6 +192,63 @@ ID and charge type. Unverified names and undated lines are labeled separately.
 A late posting can appear in different months in these two views.
 
 <a id="monthly-review"></a>
+
+## Budget vs. Actual
+
+Open **Budget vs. Actual** (`/#budget`) to compare a grant's original plan
+with its current Oracle budget and spending. Plans are optional per grant.
+Leaving a grant without a plan creates no alerts and has no effect on
+imports, reconciliation, or forecasts.
+
+1. Select a grant and click **Add budget plan**.
+2. Choose a saved **UTK Budget** workbook (`.xlsx`, up to 8 MB) or enter
+   amounts manually. **Grant total by category** starts with the current
+   Oracle budget. **Enter yearly budgets** starts with zeroes and uses
+   anniversaries of the grant start date, including a shorter final year.
+3. Review the dates, category totals and differences from Oracle. Confirm
+   the grant yourself, since the same dates can apply to several grants.
+   Click **Save budget plan** to keep the comparison locally.
+4. Use **Manage plan** to edit a manual plan, replace a plan after review
+   or remove it. Each grant has one saved plan. Refreshing Oracle data or
+   editing a forecast leaves that plan intact.
+
+The workbook importer supports the UTK template with a **UTK Budget**
+sheet, up to five annual columns L–P and totals in Q. It checks the project
+dates, row labels, annual totals and category totals. Supplies are split
+out of the other direct cost subtotal to avoid counting them twice.
+The importer reads saved cell values without running Excel formulas.
+Recalculate and save in Excel before import. Use manual entry for other
+layouts, unavailable formula results or changed project dates.
+
+### Reading the comparison
+
+- **Full grant** shows the original plan alongside the current RPT3
+  budget and spending (or FDI when selected). **Plan less actual**
+  measures unspent plan dollars. Negative amounts indicate an overrun.
+  This difference excludes commitments and does not establish available funds.
+- **Grant years** use RPT007 accounting dates and include credits.
+  Select a year in **Period** for category details. Compare the full
+  year's plan with spending through the displayed date. Missing coverage,
+  gaps or undated postings can leave actuals blank. Check **Data & imports**
+  before drawing conclusions. Postings outside the plan dates can make the
+  yearly total differ from the summary.
+- **Projected at end** appears for a grant in an active Forecast. It
+  replaces current-month expenses with the modeled full month, then uses
+  the scenario's staffing, fringe, overhead, fees and other spending through
+  its end date. The category split for other spending estimates direct costs
+  from the last 12 completed months and applies the grant's F&A rate.
+  With no usable mix, this amount appears as **Unallocated trend**.
+  Check the Forecast tab for exclusions. Workbook rates are for reference.
+- **Graduate support** shows workbook assumptions and identifiable detail
+  charges. Each employee ID with positive net graduate salary in an
+  expenditure month counts once, even for partial support. Those counts
+  can differ from budgeted person-months. Tuition includes differential
+  tuition and stays separate from student fees. A dash means a matching charge or sufficient detail
+  is unavailable. These rows are already part of the category totals.
+
+The dashboard stores plan figures in `.budget-plans.json` inside the active
+workspace's data folder. It does not copy the workbook. The plan file is
+excluded from Git.
 
 ## Ledger Reconciliation
 

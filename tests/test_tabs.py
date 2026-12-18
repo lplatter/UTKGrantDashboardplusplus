@@ -27,8 +27,8 @@ class Navigation(unittest.TestCase):
     def test_views_keyboard_history_and_retained_form_state(self):
         markup = Tabs()
         markup.feed((ROOT / 'static/index.html').read_text())
-        self.assertEqual(len(markup.buttons), 8)
-        self.assertEqual(len(markup.panels), 8)
+        self.assertEqual(len(markup.buttons), 9)
+        self.assertEqual(len(markup.panels), 9)
         for button in markup.buttons:
             panel = next(p for p in markup.panels if p['id'] == button['aria-controls'])
             self.assertEqual(panel['aria-labelledby'], button['id'])
@@ -65,6 +65,7 @@ function session(hash) {
 }
 let s = session('');
 s.tabs.defaultView(false); s.check('imports');
+s.tabs.open('budget'); s.check('budget');
 s.tabs.open('monthly-review'); s.check('monthly-review');
 s.tabs.open('people'); s.check('people');
 // Switching visibility must not replace form controls, including unsaved edits.

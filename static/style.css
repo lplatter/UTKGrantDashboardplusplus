@@ -59,7 +59,7 @@ body {
 main { max-width: 1180px; margin: 0 auto; padding: 0 20px 48px; }
 
 .view-tabs {
-  display: flex; gap: 4px; overflow-x: auto; padding: 16px 0 0;
+  display: flex; gap: 4px; flex-wrap: wrap; padding: 16px 0 0;
   border-bottom: 1px solid var(--grid);
 }
 .view-tabs [role="tab"] {
@@ -602,3 +602,38 @@ input.url-box { width: 100%; font-size: 11.5px; color: var(--ink-2); }
 }
 #monthly-review .hint { max-width: none; margin: 8px 0 12px; }
 #monthly-review .mr-changes { border-color: var(--warning); }
+
+/* Optional grant-year budgets */
+#budget-controls, .bp-actions { display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: center; }
+#budget-controls label { min-width: 0; max-width: 100%; color: var(--ink-2); }
+#budget-controls select { max-width: 100%; margin-left: 4px; }
+#budget-controls > button { margin-left: auto; }
+#budget-status { color: var(--ink-2); font-size: 13px; }
+#budget-body .hint { max-width: none; margin: 10px 0; }
+#budget-body h3 { margin-top: 20px; }
+.bp-editor { padding: 4px 20px 20px; border: 1px solid var(--grid); border-radius: 12px; background: var(--surface); }
+.bp-editor input { max-width: 100%; }
+.bp-actions { margin-top: 16px; }
+.bp-scroll { overflow: auto; max-width: 100%; border: 1px solid var(--grid); border-radius: 10px;
+  background: var(--surface); margin-top: 12px; }
+.bp-scroll table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 13px; font-variant-numeric: tabular-nums; }
+.bp-scroll th, .bp-scroll td { padding: 11px 14px; text-align: right; border-bottom: 1px solid var(--grid); }
+.bp-scroll th:first-child { text-align: left; position: sticky; left: 0; background: var(--surface); }
+.bp-scroll thead th { color: var(--ink-2); font-weight: 550; font-size: 12px; }
+.bp-scroll tbody th { font-weight: 500; min-width: 122px; }
+.bp-scroll td { white-space: nowrap; }
+.bp-scroll tbody tr:last-child > * { border-bottom: 0; }
+.bp-scroll input { width: 120px; padding: 6px; text-align: right; }
+.bp-comparison tbody tr:last-child > * { font-weight: 700; border-top: 1px solid var(--baseline); }
+.bp-comparison:not(.bp-year) td:nth-child(4), .bp-year td:nth-child(3) {
+  background: color-mix(in srgb, var(--series-1) 9%, var(--surface)); }
+.bp-over { color: var(--serious); font-weight: 650; }
+.bp-explain summary { color: var(--ink-2); cursor: pointer; font-size: 13px; }
+.bp-detail { margin-top: 22px; }
+@media(max-width: 1170px) {
+  .view-tabs [role="tab"] { padding: 9px 7px; font-size: 13px; }
+}
+@media(max-width: 960px) {
+  .bp-scroll th, .bp-scroll td { padding: 8px 5px; font-size: 12px; }
+  #budget-controls > button { margin-left: 0; }
+}
